@@ -1,0 +1,18 @@
+# Secrets — never commit
+.env
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Eval output
+eval-results.json
