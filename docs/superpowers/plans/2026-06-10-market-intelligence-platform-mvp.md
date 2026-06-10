@@ -685,7 +685,7 @@ OPENAI_API_KEY=sk-...                                                  # the onl
 DATABASE_URL=postgresql+asyncpg://pathword:pathword@postgres:5432/pathword
 REDIS_PASSWORD=change-me-redis                                         # fed to redis-server --requirepass by Compose
 REDIS_URL=redis://:change-me-redis@redis:6379/0                        # must embed the same value as REDIS_PASSWORD
-JWT_SECRET=change-me-32-bytes-minimum
+JWT_SECRET=change-me-with-a-32-byte-minimum-secret
 LLM_PROVIDER=openai                                                    # provider factory key (3.7)
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1                  # browser-side; container-side SSR uses http://backend:8000/api/v1
 ```
