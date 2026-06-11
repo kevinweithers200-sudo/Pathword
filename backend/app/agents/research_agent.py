@@ -86,7 +86,7 @@ from app.agents.prompts import research as prompts
 from app.agents.types import NodeError
 from app.core.logging import get_logger
 from app.llm.models import ModelRole
-from app.llm.provider import LLMCallContext, StructuredOutputError
+from app.llm.provider import LLMCallContext, LLMTerminalError, StructuredOutputError
 from app.models.chat import ChatMessage
 from app.models.competitor import Competitor
 from app.models.topic import Topic
@@ -128,12 +128,21 @@ AGENT_NAME = "research_agent"
 #: NFR-3 critical path (the dominant latency lever for the gpt-5 family).
 REWRITE_REASONING_EFFORT = "minimal"
 
-#: ``reasoning_effort`` for ``generate_with_citations`` (gpt-5). Grounded answering
-#: with per-sentence citation is a synthesis task that needs SOME reasoning, but the
-#: ≤20s NFR-3 chat budget (after retrieve + an ~6s rerank + a verify pass) rules out
-#: "medium"/"high" for an interactive turn. "low" is the documented balance: enough
-#: reasoning for faithful grounded synthesis, fast enough to stay inside the budget.
-GENERATE_REASONING_EFFORT = "low"
+#: ``reasoning_effort`` for ``generate_with_citations`` (gpt-5). Grounded synthesis
+#: over already-reranked evidence blocks needs little hidden reasoning — the facts are
+#: in front of the model and the task is to copy + cite them. A P3.6-fix live smoke
+#: measured "minimal" at ~2.0–4.4s wall-clock for the representative two-block prompt
+#: (vs ~7.4s for "low"), and the "minimal" answers were fully grounded: every factual
+#: sentence carried a ``[n]`` marker and the QUOTES trailer copied spans verbatim from
+#: the evidence with no invented facts. "minimal" also (a) leaves the whole completion
+#: budget for visible tokens instead of hidden reasoning, so it almost never emits the
+#: empty-answer-on-``finish_reason=length`` failure that motivated this fix, and (b)
+#: keeps the turn comfortably inside the ≤20s NFR-3 chat budget. (An empty/truncated
+#: generation is now caught by the provider's empty-stream guard AND the ``_generate
+#: _impl`` backstop, surfaced as a terminal ``LLM_UPSTREAM_ERROR`` — never shipped as
+#: a verified-empty answer.) "low"/"medium"/"high" cost wall-clock for no grounding
+#: gain on this task.
+GENERATE_REASONING_EFFORT = "minimal"
 
 #: ``reasoning_effort`` for ``verify_citations`` (gpt-5-mini). Per-citation
 #: entailment is a judgment task that "minimal" can under-reason (entailment ≠ topic
@@ -148,13 +157,20 @@ VERIFY_REASONING_EFFORT = "low"
 STRUCTURED_MAX_TOKENS = 4000
 
 #: ``max_completion_tokens`` for the streamed gpt-5 generation. A grounded chat
-#: answer + its QUOTES trailer is a few hundred visible tokens plus reasoning
-#: headroom. Capped at 1500 (not 4000) as a LATENCY guard for NFR-3: a live smoke
-#: showed gpt-5 at ``reasoning_effort="low"`` occasionally rambling to ~2300 tokens
-#: on the first pass (~22s wall-clock), which alone blows the ≤20s budget; bounding
-#: the completion keeps a single generation pass well under it while still leaving
-#: ample room for a grounded answer + its verbatim quotes. A ceiling, not a target.
-GENERATE_MAX_TOKENS = 1500
+#: answer + its QUOTES trailer is a few hundred visible tokens; at
+#: ``reasoning_effort="minimal"`` the hidden-reasoning draw is small, so the budget is
+#: spent almost entirely on visible content. Raised from 1500 → 2500 in the P3.6 fix:
+#: the old 1500 cap was the ROOT CAUSE of the empty-verified trust bug — at the
+#: previous ``reasoning_effort="low"`` a first pass could spend the entire 1500 on
+#: hidden reasoning and emit ZERO visible content (OpenAI ``finish_reason=length``),
+#: which then shipped as an empty answer marked "verified". 2500 gives a comfortable
+#: visible-token margin; the P3.6-fix smoke measured the representative grounded answer
+#: + trailer at ~640 chars / a few hundred tokens (well under 2500) and ~2.0–4.4s
+#: wall-clock at "minimal", so the raised cap costs no latency in practice while
+#: removing the truncation cliff. It remains a ceiling, not a target — and an empty/
+#: truncated generation now fails loudly (provider guard + ``_generate_impl`` backstop
+#: → terminal ``LLM_UPSTREAM_ERROR``) rather than shipping a verified-empty answer.
+GENERATE_MAX_TOKENS = 2500
 
 #: §6.5.3 refusal threshold for the rerank-DISABLED arm: best vector cosine
 #: similarity below this (AND zero FTS hits) refuses. Rerank is always-on for the
@@ -607,6 +623,24 @@ async def _generate_impl(
 
     raw = "".join(chunks)
     answer, quotes = _parse_answer_and_quotes(raw)
+    # Backstop (provider-agnostic): NEVER finalize an empty answer. If no visible
+    # answer survived (the model spent its budget on hidden reasoning and emitted no
+    # content, finish_reason=length, or only a QUOTES trailer), fail FAST as a terminal
+    # upstream error rather than shipping an empty answer marked "verified" or lying
+    # with the refusal phrase. The rerank grade gate (≥2) already passed here, so
+    # monitored sources DO exist — "Not found in monitored sources." would be false; an
+    # empty generation is an upstream MODEL failure. LLMTerminalError → run_research's
+    # except → SSE ``error`` event (LLM_UPSTREAM_ERROR via _error_code), no retry storm.
+    # This also catches the FakeLLMProvider empty-completion case (the fake does not
+    # raise at provider level) and is defense-in-depth for the real provider's own
+    # empty-stream guard. Because empty now always raises BEFORE _finalize/_verify, every
+    # finalized turn has a real non-empty answer, so their hardcoded finish_reason="stop"
+    # is truthful.
+    if not answer.strip():
+        raise LLMTerminalError(
+            "generate_with_citations produced an empty answer (finish_reason exhausted "
+            f"on reasoning) — agent={AGENT_NAME} node=generate_with_citations"
+        )
     # ``regen_count`` is NOT touched here — it counts *repairs* (§4.2 single bounded
     # repair) and is incremented by verify_citations when it requests one, so the
     # initial generation is repair 0. Clear the feedback flag so a later (non-repair)
@@ -846,6 +880,9 @@ async def _refuse_impl(
     """Emit the §6.5.3 refusal: the exact phrase + one suggestion, zero citations."""
     suggestion = _suggestion_for_empty(state.get("filters"))
     answer = f"{prompts.REFUSAL_PHRASE} {suggestion}"
+    # Clear the bulky ephemeral channels here too (refuse → persist). See _persist_impl
+    # for the WHY: candidates / reranked carry full chunk text and pickle-fallback bloat
+    # the persisted checkpoint; emptying them keeps the refusal turn's checkpoint small.
     return {
         "refusal": True,
         "draft_answer": answer,
@@ -857,6 +894,10 @@ async def _refuse_impl(
         "repaired_markers": 0,
         "suggested_questions": [],
         "finish_reason": "stop",
+        "candidates": [],
+        "reranked": [],
+        "filters": None,
+        "quotes": {},
     }
 
 
@@ -892,10 +933,26 @@ async def _persist_impl(
 
     await persist_citations(session, message.id, citations)
 
-    # Thread the assistant turn into the checkpointed history.
+    # Thread the assistant turn into the checkpointed history, AND clear the bulky
+    # ephemeral channels so the FINAL persisted checkpoint for this thread stays small.
+    # WHY: the LangGraph Postgres checkpointer serializes the WHOLE state per thread,
+    # and ``candidates`` (fused top-24) + ``reranked`` (top-8) each carry the FULL
+    # untruncated chunk ``text``; because RetrievalCandidate / RerankedCandidate /
+    # RetrievalFilters are dataclasses, the AsyncPostgresSaver's JSON serializer falls
+    # back to PICKLE for them, bloating every thread's persisted checkpoint and growing
+    # it each turn. These fields use the default overwrite reducer, so returning empties
+    # REPLACES the bloat in the final checkpoint. ``messages`` is deliberately NOT
+    # cleared — it uses the add_messages reducer and MUST accumulate for multi-turn.
+    # (Caveat: per-step intermediate checkpoints DURING a turn still serialize
+    # candidates; that is transient and unavoidable with a checkpointer — this kills
+    # only the cross-turn persisted bloat.)
     return {
         "message_id": str(message.id),
         "messages": [AIMessage(content=answer)],
+        "candidates": [],
+        "reranked": [],
+        "filters": None,
+        "quotes": {},
     }
 
 

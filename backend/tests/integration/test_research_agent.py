@@ -42,7 +42,10 @@ from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.research_agent import (
+    GENERATE_REASONING_EFFORT,
     MAX_REGEN,
+    REWRITE_REASONING_EFFORT,
+    VERIFY_REASONING_EFFORT,
     build_research_graph,
     run_research,
 )
@@ -375,6 +378,89 @@ async def test_refusal_on_low_confidence(seeded: dict[str, Any], db_session: Asy
 
 
 # ---------------------------------------------------------------------------
+# Empty generation: an empty answer is surfaced as a terminal LLM_UPSTREAM_ERROR,
+# NEVER as a verified-empty message and NEVER as a false refusal (P3.6 trust fix).
+# ---------------------------------------------------------------------------
+
+
+async def test_empty_generation_surfaces_error_never_verified_empty(
+    seeded: dict[str, Any], db_session: AsyncSession
+) -> None:
+    """An EMPTY generation (gpt-5 spent its whole budget on hidden reasoning) must
+    surface as a terminal ``LLM_UPSTREAM_ERROR`` SSE ``error`` event — never a
+    verified-empty answer and never a false "Not found in monitored sources." refusal.
+
+    Retrieval finds the RiskPilot chunk and rerank grades it ≥2 (so the refusal gate is
+    NOT what triggers); the fake returns an EMPTY completion for
+    ``generate_with_citations``. The ``_generate_impl`` backstop raises
+    ``LLMTerminalError`` BEFORE finalize, ``run_research`` translates it to an ``error``
+    event and rolls the turn back, so no assistant message is persisted."""
+    query = "What fraud detection product did Marqeta launch and how did it affect revenue?"
+
+    fake = FakeLLMProvider(
+        # Empty completion for the generate node — the bug's trigger condition.
+        completions={"research_agent::generate_with_citations": ""},
+        structured={
+            "research_agent::rewrite_query": _rewrite_payload(query),
+            # Grade the RiskPilot chunk ≥2 so the rerank refusal gate does NOT fire;
+            # the empty generation (not a low-confidence refusal) is what we exercise.
+            "research_agent::rerank": _rerank_payload(len(_CORPUS)),
+            # verify_citations must never be reached (we raise in generate first), but
+            # provide a payload so a regression that reaches it fails loudly elsewhere.
+            "research_agent::verify_citations": {
+                "checks": [{"marker": 1, "supported": True, "reason": "unreached"}]
+            },
+        },
+    )
+
+    events = [
+        e
+        async for e in run_research(
+            fake,
+            db_session,
+            query=query,
+            session_id=str(seeded["session_id"]),
+            user_id=str(seeded["user_id"]),
+            checkpointer=None,
+        )
+    ]
+
+    # (1) An ('error', envelope) event with code LLM_UPSTREAM_ERROR is yielded, and NO
+    # ('done', ...) event — the turn failed, it did not succeed.
+    errors = [payload for ev, payload in events if ev == "error"]
+    assert errors, events
+    assert errors[0]["error"]["code"] == "LLM_UPSTREAM_ERROR", errors[0]
+    assert not any(ev == "done" for ev, _ in events), events
+
+    # (2) NO assistant chat_messages row was persisted (the turn rolled back on the
+    # exception path — run_research calls session.rollback()).
+    from sqlalchemy import func, select
+
+    count = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(ChatMessage)
+            .where(ChatMessage.session_id == seeded["session_id"])
+            .where(ChatMessage.role == "assistant")
+        )
+    ).scalar_one()
+    assert count == 0, count
+
+    # (3) Invariant guard: the run NEVER produced a verified message with an empty
+    # answer — no verified-empty assistant row exists for the session at all.
+    verified_empty = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(ChatMessage)
+            .where(ChatMessage.session_id == seeded["session_id"])
+            .where(ChatMessage.role == "assistant")
+            .where(ChatMessage.content == "")
+        )
+    ).scalar_one()
+    assert verified_empty == 0, verified_empty
+
+
+# ---------------------------------------------------------------------------
 # Multi-turn: the checkpointer threads history so turn 2's rewrite sees turn 1.
 # ---------------------------------------------------------------------------
 
@@ -521,7 +607,20 @@ async def test_streamed_run_records_llm_calls(
         "verify_citations",
     }
     assert expected_nodes <= nodes, nodes
-    # The tuned reasoning_efforts reached the provider (the §6.3.3 / §4.2 latency levers).
-    assert fake.reasoning_effort_seen[("research_agent", "rewrite_query")] == "minimal"
-    assert fake.reasoning_effort_seen[("research_agent", "generate_with_citations")] == "low"
-    assert fake.reasoning_effort_seen[("research_agent", "verify_citations")] == "low"
+    # The tuned reasoning_efforts reached the provider (the §6.3.3 / §4.2 / P3.6 latency
+    # levers). Asserted against the module constants so a re-tune updates in one place.
+    assert (
+        fake.reasoning_effort_seen[("research_agent", "rewrite_query")]
+        == REWRITE_REASONING_EFFORT
+        == "minimal"
+    )
+    assert (
+        fake.reasoning_effort_seen[("research_agent", "generate_with_citations")]
+        == GENERATE_REASONING_EFFORT
+        == "minimal"
+    )
+    assert (
+        fake.reasoning_effort_seen[("research_agent", "verify_citations")]
+        == VERIFY_REASONING_EFFORT
+        == "low"
+    )

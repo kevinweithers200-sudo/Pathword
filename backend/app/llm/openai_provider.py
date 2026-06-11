@@ -325,6 +325,8 @@ class OpenAIProvider(LLMProvider):
         model = resolve_model(role)
         started = time.perf_counter()
         usage: CompletionUsage | None = None
+        accumulated: list[str] = []
+        finish_reason: str | None = None
         try:
             stream = await self._client.chat.completions.create(
                 model=model,
@@ -346,9 +348,39 @@ class OpenAIProvider(LLMProvider):
                     usage = chunk.usage
                 if not chunk.choices:
                     continue
+                # Track the last non-None finish_reason so the empty-stream guard
+                # below can name WHY nothing was emitted (e.g. "length" → the budget
+                # was spent on hidden reasoning).
+                chunk_finish = chunk.choices[0].finish_reason
+                if chunk_finish is not None:
+                    finish_reason = chunk_finish
                 delta = chunk.choices[0].delta.content
                 if delta:
+                    accumulated.append(delta)
                     yield delta
+            # Empty/whitespace-only stream guard (mirrors the ``complete()`` empty-
+            # content guard). A reasoning model can spend the WHOLE budget on hidden
+            # reasoning and emit zero visible content — for the streamed grounded
+            # generation an empty answer marked "verified" is worse than a loud
+            # failure, so surface it as a terminal error regardless of finish_reason
+            # (empty+length OR empty+stop are both model failures here). The ``finally``
+            # below still records the ``llm_calls`` row for the spent tokens.
+            if not "".join(accumulated).strip():
+                completion_tokens = self._usage_tokens(usage)[1]
+                _logger.warning(
+                    "llm_call.empty_content",
+                    agent=ctx.agent,
+                    node=ctx.node,
+                    model=model,
+                    finish_reason=finish_reason,
+                    completion_tokens=completion_tokens,
+                    streamed=True,
+                )
+                raise LLMTerminalError(
+                    f"streamed completion empty: finish_reason={finish_reason} — "
+                    "increase max_tokens / reasoning budget "
+                    f"(agent={ctx.agent} node={ctx.node} model={model})"
+                )
         except openai.OpenAIError as e:
             raise _translate_openai_error(e) from e
         finally:

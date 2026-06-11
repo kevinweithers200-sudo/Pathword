@@ -2241,6 +2241,8 @@ Assistant messages returned from `POST /api/v1/chat/sessions/{id}/messages` stre
 
 ### 6.5 Hallucination Prevention
 
+> **Amendment (P3.6 fix, 2026-06-11):** Reconciled the plan with the implementation on two points. (1) Double verification failure (6.5.2 step 4) is **not** a refusal: after the single bounded repair, still-unsupported sentences are flagged `[unverified]` and the turn ships `verificationStatus="partial"` (6.5.2 step 4, 6.5.3 table). (2) An **empty / reasoning-exhausted generation** (no visible answer, OpenAI `finish_reason=length` with empty content) is surfaced as a terminal `LLM_UPSTREAM_ERROR` SSE `error` event — never persisted as a verified-empty message and never converted to a false "Not found in monitored sources." refusal (6.5.3). The `generate_with_citations` budget/effort were tuned to make this failure rare (`reasoning_effort="minimal"`, `max_completion_tokens=2500`).
+
 Four layers: a grounded prompt, mechanical post-verification, a refusal policy, and a measured eval gate.
 
 #### 6.5.1 Grounded-generation system prompt
@@ -2273,7 +2275,7 @@ Runs after generation, before persistence and before the terminal SSE `done` eve
 1. **Marker validity:** every `[n]` must map to one of the 8 provided evidence blocks. Markers outside that range are stripped (`repairedMarkers` incremented).
 2. **Quote verbatim check:** each `quote` must be an exact substring of the cited chunk's `document_chunks.text` after normalization (Unicode NFC, collapse whitespace runs to single spaces, strip markdown emphasis characters). Comparison is case-sensitive post-normalization. Failure invalidates that citation.
 3. **Sentence support check:** split the answer into sentences. A sentence whose every marker was invalidated — or a factual sentence carrying no marker at all (detected by the absence of any `[n]`, excluding the refusal phrase and pure transition sentences under 8 tokens) — is **dropped** from the answer; `droppedSentences` incremented.
-4. **Repair-or-refuse threshold:** if dropped sentences exceed 40% of factual sentences, discard the draft and regenerate once with an appended instruction "Your previous draft contained unsupported claims; be stricter." If the regeneration also exceeds the threshold, emit the refusal response (6.5.3).
+4. **Repair-or-flag threshold:** if dropped sentences exceed 40% of factual sentences **on the first pass**, discard the draft and regenerate once with an appended instruction "Your previous draft contained unsupported claims; be stricter." After that single bounded repair (or when below threshold), the implementation does **not** refuse on a second breach: each still-unsupported factual sentence is flagged `[unverified]` in place (its now-invalid markers stripped from the citation list, so it never ships as a verified citation) and the turn ships with `verificationStatus="partial"` rather than refusing — preserving availability for an interactive turn while never presenting an unverified claim as verified.
 5. Surviving citations are renumbered densely, written to `citations`, and the `verification` object is attached to the message payload and logged to `llm_calls` metadata for the trace (`trace_id` shared across all nodes of the turn).
 
 #### 6.5.3 Refusal policy (low retrieval confidence)
@@ -2285,9 +2287,11 @@ The agent answers `"Not found in monitored sources."` (plus the one-sentence sug
 | Rerank enabled: no candidate graded relevance ≥ 2 | refuse |
 | Rerank disabled: best vector cosine similarity < 0.30 **and** zero FTS-arm hits | refuse |
 | Fused candidate list is empty after filters | refuse, and the suggestion names the filter most likely responsible (narrowest of date window / competitor / doc_type) |
-| Double verification failure per 6.5.2 step 4 | refuse |
+| Verification still has unsupported sentences after the single 6.5.2 step-4 repair | **not** a refusal — the survivors are flagged `[unverified]` and the turn ships `verificationStatus="partial"` (reconciled with 6.5.2 step 4; a refusal here would discard a usable partial answer for an interactive turn) |
 
 Refusals are stored as normal assistant `chat_messages` rows with zero `citations` rows and `verification.refused = true`, so refusal frequency is queryable for Section 12. Observability dashboards.
+
+An **empty or reasoning-exhausted generation** (the `generate_with_citations` node produced no visible answer — e.g. gpt-5 spent its whole completion budget on hidden reasoning, OpenAI `finish_reason=length` with empty content) is **not** a refusal and is **never** persisted as a verified-empty message: monitored sources exist (the rerank grade gate already passed), so the refusal phrase would be a lie. It is surfaced as a terminal `LLM_UPSTREAM_ERROR` SSE `error` event (the OpenAI provider's streaming path raises `LLMTerminalError` on an empty stream, and the agent's `generate_with_citations` node raises the same as a provider-agnostic backstop), the turn is rolled back, and nothing is written to `chat_messages`.
 
 #### 6.5.4 Eval harness: golden Q&A set and CI gate
 
