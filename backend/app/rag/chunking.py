@@ -193,6 +193,9 @@ def parse_sections(body_markdown: str) -> list[_Section]:
                 fence_marker = marker[0]  # ` or ~
             elif marker[0] == fence_marker:
                 in_fence = False
+            # NOTE(P3 connectors): unclosed fence swallows tail section_path;
+            # revisit when real (non-corpus) connectors land. Corpus is
+            # fence-free so this edge-case is benign for the v1 corpus path.
             buffer.append(line)
             continue
 
@@ -262,9 +265,14 @@ def _overlap_prefix(prev_text: str) -> str:
         carried: list[str] = []
         tokens = 0
         # Accumulate whole sentences from the end until we reach the budget.
+        # NOTE: the budget guard must fire even on the FIRST (last) sentence so
+        # that a single run-on sentence longer than CHUNK_OVERLAP_TOKENS does NOT
+        # get admitted whole. When the guard trips on the very first iteration,
+        # `carried` stays empty → candidate is "" → we fall through to the raw
+        # token-tail branch below, keeping the overlap bounded. (§6.1.2 step 3)
         for sentence in reversed(sentences):
             stoks = count_tokens(sentence)
-            if carried and tokens + stoks > CHUNK_OVERLAP_TOKENS:
+            if tokens + stoks > CHUNK_OVERLAP_TOKENS:
                 break
             carried.insert(0, sentence)
             tokens += stoks
@@ -461,7 +469,7 @@ def embedding_input(chunk: Chunk, title: str) -> str:
     heading context).
     """
     section_line = "" if chunk.section_path == PREAMBLE_SECTION_PATH else chunk.section_path
-    header = f"{title}\n{section_line}".rstrip()
+    header = f"{title.strip()}\n{section_line}".rstrip()
     return f"{header}\n\n{chunk.text}"
 
 

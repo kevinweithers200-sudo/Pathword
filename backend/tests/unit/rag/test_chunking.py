@@ -27,6 +27,7 @@ from app.rag.chunking import (
     PREAMBLE_SECTION_PATH,
     TAIL_MERGE_THRESHOLD,
     Chunk,
+    _overlap_prefix,  # noqa: PLC2701 – needed for adversarial budget tests
     chunk_markdown,
     count_tokens,
     embedding_input,
@@ -131,6 +132,40 @@ def test_parse_sections_drops_empty_and_handles_code_fence() -> None:
     # "Empty Parent" has no direct body, so only the child section is emitted.
     assert "Real Heading > Empty Parent > Child With Body" in paths
     assert "Real Heading > Empty Parent" not in paths
+
+
+def test_unclosed_fence_swallows_tail_section_path() -> None:
+    """Pin the CURRENT behavior for an unclosed ``` fence (§NOTE P3 connectors).
+
+    An unclosed fence keeps ``in_fence=True`` for all subsequent lines, so the
+    ``## Heading After Fence`` below is treated as text (not structure) and its
+    body is folded into the open fence's section rather than starting a new
+    section.  This is the current v1 behavior; it is benign for the corpus
+    (which is fence-free). A deliberate P3 change is needed when real
+    non-corpus connectors that may emit unclosed fences are added — see the
+    NOTE(P3 connectors) comment in parse_sections().
+    """
+    body = (
+        "# Root\n\n"
+        "Intro text.\n\n"
+        "```python\n"
+        "code here\n"
+        "# unclosed – no closing fence\n\n"
+        "## Heading After Fence\n\n"
+        "This text is swallowed by the open fence.\n"
+    )
+    sections = parse_sections(body)
+    paths = [s.section_path for s in sections]
+    # Current behavior: "Heading After Fence" does NOT become a new section
+    # because the parser is still inside the unclosed fence.
+    assert not any("Heading After Fence" in p for p in paths), (
+        "Behavior changed: unclosed fence no longer swallows tail section_path. "
+        "Update this test and the NOTE(P3 connectors) comment in parse_sections()."
+    )
+    # All content after the unclosed fence stays under the Root section.
+    assert any(s.section_path == "Root" for s in sections)
+    root_section = next(s for s in sections if s.section_path == "Root")
+    assert "This text is swallowed" in root_section.text
 
 
 # ---------------------------------------------------------------------------
@@ -304,6 +339,103 @@ def test_real_corpus_doc_chunks_reasonably(filename: str) -> None:
     assert emb.endswith(chunks[0].text)
     # Overlap budget sanity (documents the §6 constant in a test).
     assert CHUNK_OVERLAP_TOKENS == 77
+
+
+# ---------------------------------------------------------------------------
+# Adversarial regression tests (P2.5 quality fixes) — lock current good behavior.
+# ---------------------------------------------------------------------------
+
+
+def test_overlap_budget_bounded_runon_last_sentence() -> None:
+    """Overlap region is ≤ CHUNK_OVERLAP_TOKENS even when the last paragraph is a
+    single >200-token run-on sentence (no . ! ? inside it).
+
+    This test was designed to FAIL against the pre-fix code (where the empty-
+    ``carried`` first iteration admitted the whole run-on sentence unconditionally)
+    and PASS after the fix (which falls through to the raw-token-tail branch when
+    the last sentence exceeds the overlap budget).
+
+    Regression guard for §6.1.2 step 3 / _overlap_prefix budget invariant.
+    """
+    # Build a section with several normal paragraphs followed by a single huge
+    # run-on last "sentence" (no terminal . ! ? so it is never split).
+    normal_paras = "\n\n".join(
+        f"Normal paragraph {i} with several ordinary sentences. "
+        f"It covers topic {i} in moderate detail. This sentence ends properly."
+        for i in range(6)
+    )
+    # ~300 tokens, no sentence-ending punctuation inside
+    runon = " ".join(f"word{i:04d}" for i in range(300))
+    assert count_tokens(runon) > 200, "precondition: runon must exceed 200 tokens"
+    body = f"# Doc\n\n## Runon Section\n\n{normal_paras}\n\n{runon}"
+    chunks = chunk_markdown(body, title="Doc")
+    section_chunks = [c for c in chunks if "Runon Section" in c.section_path]
+    assert len(section_chunks) >= 2, "fixture must produce 2+ chunks to test overlap"
+
+    for prev, nxt in zip(section_chunks, section_chunks[1:], strict=False):
+        # Measure how many tokens of prev appear at the head of nxt.
+        # We approximate by checking the direct _overlap_prefix budget.
+        overlap_text = _overlap_prefix(prev.text)
+        overlap_tokens = count_tokens(overlap_text) if overlap_text else 0
+        # Allow a tiny re-encode slack (±5 tokens) but NOT 2× the budget.
+        assert overlap_tokens <= CHUNK_OVERLAP_TOKENS + 5, (
+            f"chunk {prev.chunk_index}->{nxt.chunk_index}: overlap={overlap_tokens} "
+            f"tokens exceeds budget {CHUNK_OVERLAP_TOKENS}+5 "
+            f"(pre-fix bug: run-on last sentence admitted whole)"
+        )
+
+    # Sanity: adjacent chunks must not be near-identical (>90% shared words)
+    for prev, nxt in zip(section_chunks, section_chunks[1:], strict=False):
+        prev_words = set(prev.text.split())
+        nxt_words = set(nxt.text.split())
+        if not prev_words or not nxt_words:
+            continue
+        shared = len(prev_words & nxt_words)
+        smaller = min(len(prev_words), len(nxt_words))
+        overlap_ratio = shared / smaller if smaller else 0.0
+        assert overlap_ratio < 0.90, (
+            f"chunk {prev.chunk_index}->{nxt.chunk_index}: "
+            f"{overlap_ratio:.0%} word overlap — chunks are near-identical duplicates"
+        )
+
+
+def test_ceiling_on_boundary_free_blob() -> None:
+    """A single >640-token run of digits/no-spaces is split into ≥2 chunks,
+    each ≤ CHUNK_MAX_TOKENS.  Exercises the hard _hard_split_tokens path."""
+    # Build a single token-dense string with no whitespace or sentence boundaries.
+    blob = "".join(str(i % 10) for i in range(4000))  # 4000 digit chars, no spaces
+    assert count_tokens(blob) > CHUNK_MAX_TOKENS, "precondition: blob exceeds ceiling"
+    body = f"# Doc\n\n## BlobSection\n\n{blob}"
+    chunks = chunk_markdown(body, title="Doc")
+    blob_chunks = [c for c in chunks if "BlobSection" in c.section_path]
+    assert len(blob_chunks) >= 2, "blob must be split into at least 2 chunks"
+    for c in blob_chunks:
+        assert c.token_count <= CHUNK_MAX_TOKENS, (
+            f"chunk {c.chunk_index}: token_count={c.token_count} > ceiling {CHUNK_MAX_TOKENS}"
+        )
+
+
+def test_chunk_markdown_is_deterministic() -> None:
+    """chunk_markdown is pure: calling it twice on the same input yields identical
+    Chunk lists (same text, token_count, section_path, chunk_index)."""
+    import json
+    from pathlib import Path
+
+    _mock = Path(__file__).resolve().parents[4] / "data" / "mock"
+    _fname = "2026-06-03_press_release_stripe_stripe-introduces-lumenguard-an-ai-powered-fraud.json"
+    doc = json.loads((_mock / _fname).read_text(encoding="utf-8"))
+    body = str(doc["body_markdown"])
+    title = str(doc["title"])
+    first = chunk_markdown(body, title=title)
+    second = chunk_markdown(body, title=title)
+    assert first == second, (
+        "chunk_markdown is non-deterministic — results differed between two calls"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Real corpus docs.
+# ---------------------------------------------------------------------------
 
 
 def test_earnings_call_section_paths_track_speakers_headings() -> None:
