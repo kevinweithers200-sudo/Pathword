@@ -4372,6 +4372,26 @@ These hold for every phase and are enforced in review, not by convention:
 - [ ] Playwright smoke suite in `frontend/e2e/smoke.spec.ts`: login → dashboard KPIs visible → feed filter → chat question streams with ≥1 citation → citation click lands on document page → alert acknowledge.
   - Verify: `pnpm test:e2e` prints `15 passed` against the compose stack (the 6 smoke steps plus the 9 route-spec tests above).
 
+#### Plan amendment (P5.0 — documents read endpoints; reconciled 2026-06-11)
+
+The Phase-5 `/feed` and `/documents/[id]` tasks both reference a `GET /api/v1/documents`
+(cursor + `docType`/`competitor`/`topic`/date filters) and `GET /api/v1/documents/{id}`
+(body + entities/topics/events tabs), but Phase 4's read surface (§7.6) shipped
+trends/insights/alerts/briefings/events/competitors and **omitted the documents reads**.
+Reconciled by adding `app/api/v1/routers/documents.py` (registered at `/documents`) ahead
+of the frontend feed/detail tasks, so Phase 5 is genuinely "live against the real API":
+
+- `GET /documents` — keyset on `(published_at DESC, id DESC)` (NON-NULL → total order, no
+  coalesce needed, unlike `/events`); restricted to `status = 'processed'`; filters
+  `docType` (repeatable IN), `competitorId`, `topicId` (tagged-with subquery), `from`/`to`
+  (inclusive `published_at` day). Joins `sourceName` (inner) + `competitorName` (LEFT).
+- `GET /documents/{id}` — `DocumentDetail` with `bodyMarkdown` ← `documents.raw_text` (the
+  mock corpus stores the body as markdown; there is no separate `body_markdown` column),
+  plus entities (confidence/mention desc), topics (confidence desc), and events (reusing
+  `EventResponse`). Unknown id → `404 DOCUMENT_NOT_FOUND`.
+- Schemas added to `app/schemas/reads.py`: `DocumentListItem`, `DocumentEntityItem`,
+  `DocumentTopicItem`, `DocumentDetail`. Tests: `tests/integration/test_documents_endpoints.py`.
+
 #### End-of-phase demo script
 
 1. Full walkthrough as `exec@pathword.local`: briefing → drill into a cited document → competitor timeline → acknowledge an alert.

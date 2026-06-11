@@ -90,6 +90,75 @@ class EventResponse(ApiModel):
     created_at: datetime
 
 
+class DocumentListItem(ApiModel):
+    """One ``documents`` row for the ``GET /api/v1/documents`` feed (§7.6).
+
+    ``sourceName`` / ``competitorName`` are joined in by the router (the document's
+    competitor is nullable, so ``competitorName`` may be ``null``). The feed is the
+    metadata view — the full markdown body lives on ``GET /documents/{id}``.
+    """
+
+    id: uuid.UUID
+    title: str
+    doc_type: str
+    published_at: datetime
+    source_name: str
+    competitor_id: uuid.UUID | None
+    competitor_name: str | None
+    summary: str | None
+    url: str | None
+    is_synthetic: bool
+    created_at: datetime
+
+
+class DocumentEntityItem(ApiModel):
+    """An extracted entity on the document-detail entities tab (§7.6, §5.3)."""
+
+    id: uuid.UUID
+    entity_type: str
+    name: str
+    normalized_name: str
+    competitor_id: uuid.UUID | None
+    confidence: float
+    mention_count: int
+
+
+class DocumentTopicItem(ApiModel):
+    """A classified topic on the document-detail topics tab (§7.6, §5.3)."""
+
+    topic_id: uuid.UUID
+    name: str
+    slug: str
+    confidence: float
+
+
+class DocumentDetail(ApiModel):
+    """``GET /api/v1/documents/{id}`` — full document + entities/topics/events (§7.6).
+
+    ``bodyMarkdown`` is the document's ``raw_text`` (the mock corpus stores the
+    body as markdown). ``entities`` / ``topics`` / ``events`` back the detail-page
+    sidebar tabs; ``events`` reuses :class:`EventResponse` (joined competitorName).
+    """
+
+    id: uuid.UUID
+    title: str
+    doc_type: str
+    published_at: datetime
+    source_name: str
+    url: str | None
+    competitor_id: uuid.UUID | None
+    competitor_name: str | None
+    summary: str | None
+    body_markdown: str
+    language: str
+    is_synthetic: bool
+    metadata: dict[str, Any]
+    entities: list[DocumentEntityItem]
+    topics: list[DocumentTopicItem]
+    events: list[EventResponse]
+    created_at: datetime
+
+
 class CompetitorResponse(ApiModel):
     """One ``competitors`` row for the ``GET /api/v1/competitors`` list (§7.6)."""
 
@@ -166,6 +235,10 @@ __all__ = [
     "AlertResponse",
     "BriefingResponse",
     "EventResponse",
+    "DocumentListItem",
+    "DocumentEntityItem",
+    "DocumentTopicItem",
+    "DocumentDetail",
     "CompetitorResponse",
     "RecentEventItem",
     "TopTopicStat",
