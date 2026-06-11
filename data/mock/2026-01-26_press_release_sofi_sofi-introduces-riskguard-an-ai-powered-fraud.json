@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0061",
+  "doc_type": "press_release",
+  "source_name": "SoFi Newsroom",
+  "title": "SoFi Introduces RiskGuard, an AI-Powered Fraud Detection Engine",
+  "url": "https://press.sofi.example/2026/01/26/sofi-introduces-riskguard-an-ai-powered-fraud",
+  "published_at": "2026-01-26T09:02:59Z",
+  "competitor_name": "SoFi",
+  "body_markdown": "# SoFi Introduces RiskGuard, an AI-Powered Fraud Detection Engine\n\n*AMSTERDAM, January 26, 2026* — SoFi unveiled RiskGuard, real-time AI scoring that adapts to spending patterns. Central to the announcement is a redesigned mobile banking experience, which SoFi frames as a Digital Banking bet. The work builds on infrastructure SoFi has invested in over several years. SoFi positioned the move at the intersection of Fraud Detection and Digital Banking.\n\n\"We built this for the long term. Graph-based detection of organized fraud rings is now core to how we operate,\" said Quentin Bianchi, Head of Embedded Finance at SoFi.\n\nCentral to the announcement is a fully digital account-opening flow, which SoFi frames as a Digital Banking bet. Early adopters such as Beacon Hill Credit Union have begun piloting the capability.\n\nSoFi has been expanding its Fraud Detection capabilities, most recently with a transaction-level fraud-detection suite. Operationally, SoFi grew active accounts to 44 million.\n\nAbout SoFi\n\nSoFi is a financial-technology company focused on graph-based detection of organized fraud rings. The company serves customers across Amsterdam and additional markets. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

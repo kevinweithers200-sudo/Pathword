@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0124",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Office of the Comptroller of the Currency",
+  "title": "Regulators Approve Block's Expanded Banking Charter",
+  "url": "https://occ.gov.example/2026/02/28/regulators-approve-block-s-expanded-banking",
+  "published_at": "2026-02-28T05:52:23Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Regulators Approve Block's Expanded Banking Charter\n\nIssued by the Office of the Comptroller of the Currency. Docket No. 2026-017. Effective February 28, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Fraud Detection. The New York Department of Financial Services approved Block's application to expand its banking charter, clearing the way for new deposit products. The Office of the Comptroller of the Currency adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in graph-based detection of organized fraud rings, including Block.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address AI, including a machine-learning model trained on billions of transactions. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Office of the Comptroller of the Currency.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Crypto posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Office of the Comptroller of the Currency. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0076",
+  "doc_type": "product_launch",
+  "source_name": "Cross River Newsroom",
+  "title": "Cross River Rolls Out DriftRails, a Fraud Detection Suite",
+  "url": "https://press.cross-river.example/2025/12/26/cross-river-rolls-out-driftrails-a-fraud",
+  "published_at": "2025-12-26T07:13:24Z",
+  "competitor_name": "Cross River",
+  "body_markdown": "# Cross River Rolls Out DriftRails, a Fraud Detection Suite\n\n*DUBLIN, December 26, 2025* — Cross River rolled out DriftRails, a transaction-level fraud-detection suite. Cross River has been expanding its AI capabilities, most recently with a machine-learning model trained on billions of transactions. Operationally, Cross River processed $725 million in total payment volume. The company said it would prioritize rollout in Dublin before expanding further. Cross River positioned the move at the intersection of Fraud Detection and AI.\n\n## Key features\n\n- Role-based access controls and full audit logging\n- A self-serve onboarding flow that activates in minutes\n- Built-in support for real-time AI scoring that adapts to spending patterns\n- Native integrations with Vantage Mobility\n\n\"DriftRails reflects everything our customers told us they needed,\" said Idris Whitfield, SVP of Engineering at Cross River.\n\n## Availability and pricing\n\nDriftRails enters general availability across São Paulo and other regions next quarter, with usage-based pricing.\n\nAbout Cross River\n\nCross River builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

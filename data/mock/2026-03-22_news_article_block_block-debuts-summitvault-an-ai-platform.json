@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0002",
+  "doc_type": "news_article",
+  "source_name": "The Payments Wire",
+  "title": "Block Debuts SummitVault, an AI Platform",
+  "url": "https://www.payments-wire.example/2026/03/22/block-debuts-summitvault-an-ai-platform",
+  "published_at": "2026-03-22T06:56:24Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Block Debuts SummitVault, an AI Platform\n\n*By Carlos Quintero — The Payments Wire*\n\nBlock began offering SummitVault, generative-AI copilots embedded in the merchant dashboard. The initiative touches several of Block's priorities, spanning AI and Fraud Detection.\n\nBlock has been expanding its AI capabilities, most recently with a machine-learning model trained on billions of transactions.\n\nThe development puts Block in closer competition with Marqeta, which has pursued behavioral-biometrics signals that flag account takeover.\n\nBlock has been expanding its AI capabilities, most recently with a machine-learning model trained on billions of transactions. Management noted the company reduced fraud losses by 45% over the trailing quarter.\n\nOn AI, Block is leaning into a machine-learning model trained on billions of transactions to differentiate from rivals. In the most recent period the company increased revenue 45% year over year.\n\nIndustry watchers see Fraud Detection as a battleground, and graph-based detection of organized fraud rings is Block's answer. The company said it would prioritize rollout in Chicago before expanding further.\n\nIndustry watchers see Fraud Detection as a battleground, and behavioral-biometrics signals that flag account takeover is Block's answer.\n\nBlock has been expanding its Fraud Detection capabilities, most recently with graph-based detection of organized fraud rings. Operationally, Block grew active accounts to 48 million. The company said it would prioritize rollout in Singapore before expanding further.\n\nThe move deepens Block's investment in Fraud Detection, building on graph-based detection of organized fraud rings. In the most recent period the company expanded gross margin by 38%.\n\n\"It is a logical next step, but execution will matter.,\" said Maya Reyes, a payments strategist at Pinebridge Equity.\n\nBlock did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

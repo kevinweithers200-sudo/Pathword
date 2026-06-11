@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0001",
+  "doc_type": "news_article",
+  "source_name": "MoneyStack Daily",
+  "title": "Marqeta Introduces CobaltFlow, an AI-Powered AI Engine",
+  "url": "https://www.moneystack-daily.example/2026/03/22/marqeta-introduces-cobaltflow-an-ai-powered-ai",
+  "published_at": "2026-03-22T06:59:02Z",
+  "competitor_name": "Marqeta",
+  "body_markdown": "# Marqeta Introduces CobaltFlow, an AI-Powered AI Engine\n\n*By Sofia Sandoval — MoneyStack Daily*\n\nMarqeta debuted CobaltFlow, a machine-learning model trained on billions of transactions. Taken together, the news bears on AI and Fraud Detection for Marqeta.\n\nMarqeta has been expanding its Fraud Detection capabilities, most recently with a transaction-level fraud-detection suite.\n\nThe move deepens Marqeta's investment in Fraud Detection, building on a real-time risk engine that blocks synthetic-identity fraud. In the most recent period the company reduced fraud losses by 26%. Early adopters such as Solstice Hospitality have begun piloting the capability.\n\nThe Fraud Detection push reflects customer demand for a real-time risk engine that blocks synthetic-identity fraud. The work builds on infrastructure Marqeta has invested in over several years.\n\nThe Fraud Detection push reflects customer demand for a transaction-level fraud-detection suite. Operationally, Marqeta cut settlement times by 28%.\n\nMarqeta has been expanding its Fraud Detection capabilities, most recently with graph-based detection of organized fraud rings. The work builds on infrastructure Marqeta has invested in over several years.\n\n\"It is a logical next step, but execution will matter.,\" said Bianca Nakamura, an industry observer at Meridian Securities.\n\nMarqeta did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

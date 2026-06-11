@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0021",
+  "doc_type": "news_article",
+  "source_name": "The Settlement",
+  "title": "Block Ships QuantaRails, an Embedded Finance Suite",
+  "url": "https://www.the-settlement.example/2026/04/25/block-ships-quantarails-an-embedded-finance-suite",
+  "published_at": "2026-04-25T03:24:40Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Block Ships QuantaRails, an Embedded Finance Suite\n\n*By Hugo Nakamura — The Settlement*\n\nBlock introduced QuantaRails, embedded-finance APIs that let any platform offer banking. The initiative touches several of Block's priorities, spanning Embedded Finance, BaaS and Fraud Detection.\n\nBlock has been expanding its BaaS capabilities, most recently with BaaS program-management tools for fintech partners. By the firm's own figures, it lowered chargeback rates by 34% during the period. The company said it would prioritize rollout in Austin before expanding further.\n\nThe move deepens Block's investment in Fraud Detection, building on a real-time risk engine that blocks synthetic-identity fraud.\n\nThe BaaS push reflects customer demand for BaaS program-management tools for fintech partners. Operationally, Block grew active accounts to 14 million. The work builds on infrastructure Block has invested in over several years.\n\nThe Embedded Finance push reflects customer demand for white-label accounts software partners can ship in a week.\n\n\"It is a logical next step, but execution will matter.,\" said Devon Quintero, an analyst at Pinebridge Equity.\n\nBlock did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

@@ -1,0 +1,3505 @@
+{
+  "_about": "Known-answer sidecar for the synthetic corpus. Keyed by document id. Consumed by later eval tasks (P3 golden questions, P4 labeled_docs). The MockSourceConnector does NOT read this file — only the doc JSONs.",
+  "generated_with": {
+    "seed": 42,
+    "count": 150
+  },
+  "documents": {
+    "doc-mock-0001": {
+      "doc_type": "news_article",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Marqeta unveiled CobaltFlow, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "CobaltFlow",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0002": {
+      "doc_type": "news_article",
+      "competitor_name": "Block",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Block launched SummitVault, generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "product": "SummitVault",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block",
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0003": {
+      "doc_type": "news_article",
+      "competitor_name": "Cross River",
+      "topics": [
+        "AI",
+        "Fraud Detection",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Cross River unveiled AtlasCore, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "AtlasCore",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0004": {
+      "doc_type": "news_article",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Green Dot partnered with Beacon Hill Credit Union to deliver an in-house large-language-model assistant for support agents.",
+          "payload": {
+            "partner": "Beacon Hill Credit Union",
+            "capability": "an in-house large-language-model assistant for support agents"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0005": {
+      "doc_type": "news_article",
+      "competitor_name": "Nubank",
+      "topics": [
+        "AI",
+        "Fraud Detection",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Nubank launched DriftCore, an in-house large-language-model assistant for support agents.",
+          "payload": {
+            "product": "DriftCore",
+            "capability": "an in-house large-language-model assistant for support agents"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0006": {
+      "doc_type": "news_article",
+      "competitor_name": "Stripe",
+      "topics": [
+        "AI",
+        "Fraud Detection",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Stripe unveiled PulseGrid, an AI capability: generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "product": "PulseGrid",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe",
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0007": {
+      "doc_type": "news_article",
+      "competitor_name": "Block",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Block partnered with Brightside Health to deliver generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "partner": "Brightside Health",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block",
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0008": {
+      "doc_type": "news_article",
+      "competitor_name": "Chime",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Chime partnered with Hearthstone Bancorp to deliver generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "partner": "Hearthstone Bancorp",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0009": {
+      "doc_type": "news_article",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Marqeta partnered with Tideline Logistics to deliver an in-house large-language-model assistant for support agents.",
+          "payload": {
+            "partner": "Tideline Logistics",
+            "capability": "an in-house large-language-model assistant for support agents"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta",
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0010": {
+      "doc_type": "news_article",
+      "competitor_name": "SoFi",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "SoFi partnered with Cardinal Freight to deliver a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "partner": "Cardinal Freight",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0011": {
+      "doc_type": "news_article",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "AI",
+        "Fraud Detection",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Marqeta launched SentinelMesh, real-time AI scoring that adapts to spending patterns.",
+          "payload": {
+            "product": "SentinelMesh",
+            "capability": "real-time AI scoring that adapts to spending patterns"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0012": {
+      "doc_type": "news_article",
+      "competitor_name": "Nubank",
+      "topics": [
+        "AI",
+        "Fraud Detection",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Nubank unveiled LedgerGuard, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "LedgerGuard",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank",
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": "ai_fraud_feb_mar_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0013": {
+      "doc_type": "news_article",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Stripe launched VertexGrid, a banking-as-a-service layer exposed through a single API.",
+          "payload": {
+            "product": "VertexGrid",
+            "capability": "a banking-as-a-service layer exposed through a single API"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe",
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0014": {
+      "doc_type": "news_article",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched ForgeStack, embedded payment and lending modules for vertical SaaS.",
+          "payload": {
+            "product": "ForgeStack",
+            "capability": "embedded payment and lending modules for vertical SaaS"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0015": {
+      "doc_type": "news_article",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Stripe launched SummitGrid, a banking-as-a-service layer exposed through a single API.",
+          "payload": {
+            "product": "SummitGrid",
+            "capability": "a banking-as-a-service layer exposed through a single API"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe",
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0016": {
+      "doc_type": "news_article",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched NimbusGrid, a banking-as-a-service layer exposed through a single API.",
+          "payload": {
+            "product": "NimbusGrid",
+            "capability": "a banking-as-a-service layer exposed through a single API"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0017": {
+      "doc_type": "news_article",
+      "competitor_name": "Chime",
+      "topics": [
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Chime entered the Singapore market.",
+          "payload": {
+            "market": "Singapore"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0018": {
+      "doc_type": "news_article",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Nubank partnered with Quillpoint Software to deliver a banking-as-a-service layer exposed through a single API.",
+          "payload": {
+            "partner": "Quillpoint Software",
+            "capability": "a banking-as-a-service layer exposed through a single API"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0019": {
+      "doc_type": "news_article",
+      "competitor_name": "Block",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Block partnered with Acorn Retail Group to deliver embedded-finance APIs that let any platform offer banking.",
+          "payload": {
+            "partner": "Acorn Retail Group",
+            "capability": "embedded-finance APIs that let any platform offer banking"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block",
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0020": {
+      "doc_type": "news_article",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Adyen entered the São Paulo market.",
+          "payload": {
+            "market": "São Paulo"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen",
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0021": {
+      "doc_type": "news_article",
+      "competitor_name": "Block",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Block launched QuantaRails, embedded-finance APIs that let any platform offer banking.",
+          "payload": {
+            "product": "QuantaRails",
+            "capability": "embedded-finance APIs that let any platform offer banking"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0022": {
+      "doc_type": "news_article",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched RiskBridge, embedded payment and lending modules for vertical SaaS.",
+          "payload": {
+            "product": "RiskBridge",
+            "capability": "embedded payment and lending modules for vertical SaaS"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0023": {
+      "doc_type": "news_article",
+      "competitor_name": "Chime",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Chime launched SentinelLayer, a banking-as-a-service layer exposed through a single API.",
+          "payload": {
+            "product": "SentinelLayer",
+            "capability": "a banking-as-a-service layer exposed through a single API"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0024": {
+      "doc_type": "news_article",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Green Dot launched HelixSuite, white-label accounts software partners can ship in a week.",
+          "payload": {
+            "product": "HelixSuite",
+            "capability": "white-label accounts software partners can ship in a week"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": "embedded_baas_apr_may_2026",
+      "cluster_id": null
+    },
+    "doc-mock-0025": {
+      "doc_type": "press_release",
+      "competitor_name": "Chime",
+      "topics": [
+        "Digital Banking",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "Chime agreed to acquire Beacon Hill Credit Union for $852 million.",
+          "payload": {
+            "target": "Beacon Hill Credit Union",
+            "deal_value": "$852 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-01"
+    },
+    "doc-mock-0026": {
+      "doc_type": "news_article",
+      "competitor_name": "Chime",
+      "topics": [
+        "Digital Banking",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "Chime agreed to acquire Beacon Hill Credit Union for $852 million.",
+          "payload": {
+            "target": "Beacon Hill Credit Union",
+            "deal_value": "$852 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-01"
+    },
+    "doc-mock-0027": {
+      "doc_type": "news_article",
+      "competitor_name": "Chime",
+      "topics": [
+        "Digital Banking",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "Chime agreed to acquire Beacon Hill Credit Union for $852 million.",
+          "payload": {
+            "target": "Beacon Hill Credit Union",
+            "deal_value": "$852 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-01"
+    },
+    "doc-mock-0028": {
+      "doc_type": "press_release",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Green Dot partnered with Vantage Mobility to deliver updated capital and liquidity reporting.",
+          "payload": {
+            "partner": "Vantage Mobility",
+            "capability": "updated capital and liquidity reporting"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-02"
+    },
+    "doc-mock-0029": {
+      "doc_type": "news_article",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Green Dot partnered with Vantage Mobility to deliver updated capital and liquidity reporting.",
+          "payload": {
+            "partner": "Vantage Mobility",
+            "capability": "updated capital and liquidity reporting"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot",
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-02"
+    },
+    "doc-mock-0030": {
+      "doc_type": "news_article",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Green Dot partnered with Vantage Mobility to deliver updated capital and liquidity reporting.",
+          "payload": {
+            "partner": "Vantage Mobility",
+            "capability": "updated capital and liquidity reporting"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-02"
+    },
+    "doc-mock-0031": {
+      "doc_type": "press_release",
+      "competitor_name": "Cross River",
+      "topics": [
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Office of the Comptroller of the Currency approved Cross River's expanded banking charter.",
+          "payload": {
+            "regulator": "Office of the Comptroller of the Currency",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-03"
+    },
+    "doc-mock-0032": {
+      "doc_type": "news_article",
+      "competitor_name": "Cross River",
+      "topics": [
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Office of the Comptroller of the Currency approved Cross River's expanded banking charter.",
+          "payload": {
+            "regulator": "Office of the Comptroller of the Currency",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": "cluster-03"
+    },
+    "doc-mock-0033": {
+      "doc_type": "press_release",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "Green Dot agreed to acquire Vantage Mobility for $5.3 billion.",
+          "payload": {
+            "target": "Vantage Mobility",
+            "deal_value": "$5.3 billion"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0034": {
+      "doc_type": "press_release",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Partnerships",
+        "Crypto",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "funding",
+          "summary": "Nubank raised $380 million, led by Meridian Securities.",
+          "payload": {
+            "amount": "$380 million",
+            "lead_investor": "Meridian Securities"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0035": {
+      "doc_type": "news_article",
+      "competitor_name": "Block",
+      "topics": [
+        "Payments",
+        "Partnerships",
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "Block appointed Camila Hoffmann as Chief Technology Officer.",
+          "payload": {
+            "person": "Camila Hoffmann",
+            "title": "Chief Technology Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0036": {
+      "doc_type": "news_article",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Regulation",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Marqeta entered the Chicago market.",
+          "payload": {
+            "market": "Chicago"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta",
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0037": {
+      "doc_type": "news_article",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "AI",
+        "Lending",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Marqeta launched FlowEdge, real-time AI scoring that adapts to spending patterns.",
+          "payload": {
+            "product": "FlowEdge",
+            "capability": "real-time AI scoring that adapts to spending patterns"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta",
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0038": {
+      "doc_type": "press_release",
+      "competitor_name": "Chime",
+      "topics": [
+        "Partnerships",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "funding",
+          "summary": "Chime raised $3.3 billion, led by Brightwater Analytics.",
+          "payload": {
+            "amount": "$3.3 billion",
+            "lead_investor": "Brightwater Analytics"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0039": {
+      "doc_type": "press_release",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Stripe entered the Amsterdam market.",
+          "payload": {
+            "market": "Amsterdam"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0040": {
+      "doc_type": "product_launch",
+      "competitor_name": "Chime",
+      "topics": [
+        "AI",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Chime launched VertexGuard, a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "VertexGuard",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0041": {
+      "doc_type": "press_release",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Embedded Finance",
+        "BaaS",
+        "Lending"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0042": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Payments",
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Federal Deposit Insurance Corporation ordered Adyen to remediate compliance; $857 million penalty.",
+          "payload": {
+            "regulator": "Federal Deposit Insurance Corporation",
+            "penalty": "$857 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0043": {
+      "doc_type": "press_release",
+      "competitor_name": "Chime",
+      "topics": [
+        "Regulation",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Chime entered the Miami market.",
+          "payload": {
+            "market": "Miami"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0044": {
+      "doc_type": "press_release",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Lending"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0045": {
+      "doc_type": "press_release",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Digital Banking"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0046": {
+      "doc_type": "news_article",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Embedded Finance"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "SoFi",
+        "Block"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0047": {
+      "doc_type": "news_article",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Crypto",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Marqeta entered the San Francisco market.",
+          "payload": {
+            "market": "San Francisco"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta",
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0048": {
+      "doc_type": "product_launch",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Stripe launched NimbusPilot, a multi-year commercial partnership.",
+          "payload": {
+            "product": "NimbusPilot",
+            "capability": "a multi-year commercial partnership"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0049": {
+      "doc_type": "product_launch",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Marqeta launched CobaltMesh, a banking-as-a-service platform for non-bank brands.",
+          "payload": {
+            "product": "CobaltMesh",
+            "capability": "a banking-as-a-service platform for non-bank brands"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0050": {
+      "doc_type": "news_article",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Crypto",
+        "Lending"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0051": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Federal Reserve ordered the institution to remediate compliance; $6.8 billion penalty.",
+          "payload": {
+            "regulator": "Federal Reserve",
+            "penalty": "$6.8 billion"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0052": {
+      "doc_type": "news_article",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Embedded Finance",
+        "Regulation"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Green Dot",
+        "Adyen"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0053": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Lending",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Plaid entered the Singapore market.",
+          "payload": {
+            "market": "Singapore"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid",
+        "Adyen",
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0054": {
+      "doc_type": "news_article",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Partnerships",
+        "Crypto"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0055": {
+      "doc_type": "press_release",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Payments",
+        "Partnerships"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": true,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0056": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Office of the Comptroller of the Currency approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "Office of the Comptroller of the Currency",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0057": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Crypto",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Federal Reserve ordered the institution to remediate compliance; $4.0 billion penalty.",
+          "payload": {
+            "regulator": "Federal Reserve",
+            "penalty": "$4.0 billion"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0058": {
+      "doc_type": "press_release",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "BaaS",
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Green Dot launched LedgerPilot, sponsor-bank infrastructure with built-in compliance tooling.",
+          "payload": {
+            "product": "LedgerPilot",
+            "capability": "sponsor-bank infrastructure with built-in compliance tooling"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0059": {
+      "doc_type": "news_article",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "SoFi agreed to acquire Quillpoint Software for $408 million.",
+          "payload": {
+            "target": "Quillpoint Software",
+            "deal_value": "$408 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0060": {
+      "doc_type": "news_article",
+      "competitor_name": null,
+      "topics": [
+        "BaaS",
+        "Lending",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "The company unveiled KeystoneFlow, an AI capability: an in-house large-language-model assistant for support agents.",
+          "payload": {
+            "product": "KeystoneFlow",
+            "capability": "an in-house large-language-model assistant for support agents"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0061": {
+      "doc_type": "press_release",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Fraud Detection",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "SoFi unveiled RiskGuard, an AI capability: real-time AI scoring that adapts to spending patterns.",
+          "payload": {
+            "product": "RiskGuard",
+            "capability": "real-time AI scoring that adapts to spending patterns"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0062": {
+      "doc_type": "product_launch",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Lending",
+        "Fraud Detection",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Stripe launched BeaconMesh, automated underwriting that widens credit access.",
+          "payload": {
+            "product": "BeaconMesh",
+            "capability": "automated underwriting that widens credit access"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0063": {
+      "doc_type": "press_release",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Crypto",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Green Dot entered the Atlanta market.",
+          "payload": {
+            "market": "Atlanta"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0064": {
+      "doc_type": "press_release",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Crypto",
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Nubank entered the Chicago market.",
+          "payload": {
+            "market": "Chicago"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0065": {
+      "doc_type": "product_launch",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Crypto",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Green Dot launched BeaconConnect, on-chain payment acceptance for select merchants.",
+          "payload": {
+            "product": "BeaconConnect",
+            "capability": "on-chain payment acceptance for select merchants"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0066": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Chime",
+      "topics": [
+        "Digital Banking",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Chime partnered with Ferncliff Energy to deliver fee-free early direct-deposit features.",
+          "payload": {
+            "partner": "Ferncliff Energy",
+            "capability": "fee-free early direct-deposit features"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0067": {
+      "doc_type": "press_release",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Crypto",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "Marqeta appointed Greta Dubois as Chief Financial Officer.",
+          "payload": {
+            "person": "Greta Dubois",
+            "title": "Chief Financial Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0068": {
+      "doc_type": "press_release",
+      "competitor_name": "Block",
+      "topics": [
+        "Embedded Finance",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Block partnered with Lumora Telecom to deliver embedded-finance APIs that let any platform offer banking.",
+          "payload": {
+            "partner": "Lumora Telecom",
+            "capability": "embedded-finance APIs that let any platform offer banking"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0069": {
+      "doc_type": "press_release",
+      "competitor_name": "Block",
+      "topics": [
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Block unveiled DriftMesh, an AI capability: real-time AI scoring that adapts to spending patterns.",
+          "payload": {
+            "product": "DriftMesh",
+            "capability": "real-time AI scoring that adapts to spending patterns"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0070": {
+      "doc_type": "press_release",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "SoFi partnered with Granite Peak Outfitters to deliver a transaction-level fraud-detection suite.",
+          "payload": {
+            "partner": "Granite Peak Outfitters",
+            "capability": "a transaction-level fraud-detection suite"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0071": {
+      "doc_type": "press_release",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Stripe unveiled LumenGuard, an AI capability: an in-house large-language-model assistant for support agents.",
+          "payload": {
+            "product": "LumenGuard",
+            "capability": "an in-house large-language-model assistant for support agents"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0072": {
+      "doc_type": "product_launch",
+      "competitor_name": "Stripe",
+      "topics": [
+        "BaaS",
+        "Fraud Detection",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Stripe launched DriftSuite, sponsor-bank infrastructure with built-in compliance tooling.",
+          "payload": {
+            "product": "DriftSuite",
+            "capability": "sponsor-bank infrastructure with built-in compliance tooling"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0073": {
+      "doc_type": "press_release",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Fraud Detection",
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "Marqeta appointed Elena Dubois as Chief Product Officer.",
+          "payload": {
+            "person": "Elena Dubois",
+            "title": "Chief Product Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0074": {
+      "doc_type": "news_article",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Digital Banking",
+        "Embedded Finance",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Cross River unveiled ApertureConnect, an AI capability: generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "product": "ApertureConnect",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River",
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0075": {
+      "doc_type": "press_release",
+      "competitor_name": null,
+      "topics": [
+        "Fraud Detection",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "The company entered the Atlanta market.",
+          "payload": {
+            "market": "Atlanta"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0076": {
+      "doc_type": "product_launch",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Fraud Detection",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Cross River launched DriftRails, a transaction-level fraud-detection suite.",
+          "payload": {
+            "product": "DriftRails",
+            "capability": "a transaction-level fraud-detection suite"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0077": {
+      "doc_type": "press_release",
+      "competitor_name": "Chime",
+      "topics": [
+        "Payments",
+        "AI",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Chime unveiled HelixCore, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "HelixCore",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0078": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Fraud Detection",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Consumer Financial Protection Bureau approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "Consumer Financial Protection Bureau",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0079": {
+      "doc_type": "press_release",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Nubank launched OrbitSuite, on-chain payment acceptance for select merchants.",
+          "payload": {
+            "product": "OrbitSuite",
+            "capability": "on-chain payment acceptance for select merchants"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0080": {
+      "doc_type": "earnings_call",
+      "competitor_name": "SoFi",
+      "topics": [
+        "AI",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "SoFi appointed Ingrid Kozlov as Chief Risk Officer.",
+          "payload": {
+            "person": "Ingrid Kozlov",
+            "title": "Chief Risk Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi",
+        "Chime",
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0081": {
+      "doc_type": "press_release",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Cross River unveiled LumenGrid, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "LumenGrid",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0082": {
+      "doc_type": "product_launch",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Partnerships",
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched ApertureSuite, a distribution alliance reaching millions of end users.",
+          "payload": {
+            "product": "ApertureSuite",
+            "capability": "a distribution alliance reaching millions of end users"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0083": {
+      "doc_type": "press_release",
+      "competitor_name": "Block",
+      "topics": [
+        "Payments",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Block launched ForgeBridge, cross-border payouts in nineteen currencies.",
+          "payload": {
+            "product": "ForgeBridge",
+            "capability": "cross-border payouts in nineteen currencies"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0084": {
+      "doc_type": "press_release",
+      "competitor_name": null,
+      "topics": [
+        "Fraud Detection",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "The company appointed Wei Delgado as SVP of Engineering.",
+          "payload": {
+            "person": "Wei Delgado",
+            "title": "SVP of Engineering"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0085": {
+      "doc_type": "press_release",
+      "competitor_name": null,
+      "topics": [
+        "Embedded Finance",
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "The company appointed Aisha Novak as Chief Operating Officer.",
+          "payload": {
+            "person": "Aisha Novak",
+            "title": "Chief Operating Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0086": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Lending",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Federal Reserve approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "Federal Reserve",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0087": {
+      "doc_type": "product_launch",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Plaid launched LumenPilot, expanded compliance controls aligned to new supervisory guidance.",
+          "payload": {
+            "product": "LumenPilot",
+            "capability": "expanded compliance controls aligned to new supervisory guidance"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0088": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Federal Reserve approved Nubank's expanded banking charter.",
+          "payload": {
+            "regulator": "Federal Reserve",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0089": {
+      "doc_type": "press_release",
+      "competitor_name": "Chime",
+      "topics": [
+        "Partnerships",
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Chime entered the Atlanta market.",
+          "payload": {
+            "market": "Atlanta"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0090": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Nubank",
+      "topics": [
+        "BaaS",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Nubank partnered with Ferncliff Energy to deliver ledger-and-compliance primitives offered as a service.",
+          "payload": {
+            "partner": "Ferncliff Energy",
+            "capability": "ledger-and-compliance primitives offered as a service"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0091": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Partnerships",
+        "Digital Banking",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "New York Department of Financial Services approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "New York Department of Financial Services",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0092": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Regulation",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Cross River unveiled SentinelVault, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "SentinelVault",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0093": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Regulation",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "New York Department of Financial Services approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "New York Department of Financial Services",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0094": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Partnerships",
+        "Crypto"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Cross River",
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0095": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Block",
+      "topics": [
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "New York Department of Financial Services approved Block's expanded banking charter.",
+          "payload": {
+            "regulator": "New York Department of Financial Services",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0096": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Digital Banking",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Federal Deposit Insurance Corporation ordered Nubank to remediate compliance; $7.9 billion penalty.",
+          "payload": {
+            "regulator": "Federal Deposit Insurance Corporation",
+            "penalty": "$7.9 billion"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0097": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Marqeta partnered with Hearthstone Bancorp to deliver white-label accounts software partners can ship in a week.",
+          "payload": {
+            "partner": "Hearthstone Bancorp",
+            "capability": "white-label accounts software partners can ship in a week"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta",
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0098": {
+      "doc_type": "press_release",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Regulation",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "Nubank appointed Anders Farrell as SVP of Engineering.",
+          "payload": {
+            "person": "Anders Farrell",
+            "title": "SVP of Engineering"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0099": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Digital Banking",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Plaid partnered with Riverstone Manufacturing to deliver a redesigned mobile banking experience.",
+          "payload": {
+            "partner": "Riverstone Manufacturing",
+            "capability": "a redesigned mobile banking experience"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0100": {
+      "doc_type": "product_launch",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Crypto",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched QuantaRails, a tokenized-deposit pilot.",
+          "payload": {
+            "product": "QuantaRails",
+            "capability": "a tokenized-deposit pilot"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0101": {
+      "doc_type": "press_release",
+      "competitor_name": "Nubank",
+      "topics": [
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Nubank entered the New York market.",
+          "payload": {
+            "market": "New York"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0102": {
+      "doc_type": "press_release",
+      "competitor_name": "Block",
+      "topics": [
+        "Partnerships",
+        "Embedded Finance",
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "Block agreed to acquire Halcyon Mobility for $3.0 billion.",
+          "payload": {
+            "target": "Halcyon Mobility",
+            "deal_value": "$3.0 billion"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0103": {
+      "doc_type": "press_release",
+      "competitor_name": null,
+      "topics": [
+        "Partnerships",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "The company launched AtlasBridge, a multi-year commercial partnership.",
+          "payload": {
+            "product": "AtlasBridge",
+            "capability": "a multi-year commercial partnership"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0104": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Digital Banking",
+        "Lending",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Office of the Comptroller of the Currency approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "Office of the Comptroller of the Currency",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0105": {
+      "doc_type": "press_release",
+      "competitor_name": "Plaid",
+      "topics": [
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Plaid partnered with Westbrook Pharmacy Group to deliver generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "partner": "Westbrook Pharmacy Group",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0106": {
+      "doc_type": "product_launch",
+      "competitor_name": "Block",
+      "topics": [
+        "Lending",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Block launched LumenBridge, instant credit lines for small-business customers.",
+          "payload": {
+            "product": "LumenBridge",
+            "capability": "instant credit lines for small-business customers"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0107": {
+      "doc_type": "product_launch",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Lending",
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Cross River launched KeystoneRails, automated underwriting that widens credit access.",
+          "payload": {
+            "product": "KeystoneRails",
+            "capability": "automated underwriting that widens credit access"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0108": {
+      "doc_type": "press_release",
+      "competitor_name": "Cross River",
+      "topics": [
+        "BaaS",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Cross River entered the London market.",
+          "payload": {
+            "market": "London"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0109": {
+      "doc_type": "product_launch",
+      "competitor_name": "Nubank",
+      "topics": [
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Nubank launched HelixEngine, a banking-as-a-service platform for non-bank brands.",
+          "payload": {
+            "product": "HelixEngine",
+            "capability": "a banking-as-a-service platform for non-bank brands"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0110": {
+      "doc_type": "press_release",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Cross River entered the Toronto market.",
+          "payload": {
+            "market": "Toronto"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0111": {
+      "doc_type": "press_release",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Payments",
+        "Embedded Finance"
+      ],
+      "events": [
+        {
+          "event_type": "acquisition",
+          "summary": "Marqeta agreed to acquire Cardinal Freight for $524 million.",
+          "payload": {
+            "target": "Cardinal Freight",
+            "deal_value": "$524 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0112": {
+      "doc_type": "press_release",
+      "competitor_name": null,
+      "topics": [
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "The company appointed Quentin Dubois as Chief Product Officer.",
+          "payload": {
+            "person": "Quentin Dubois",
+            "title": "Chief Product Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0113": {
+      "doc_type": "press_release",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "Stripe appointed Aisha Aldridge as Chief Technology Officer.",
+          "payload": {
+            "person": "Aisha Aldridge",
+            "title": "Chief Technology Officer"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0114": {
+      "doc_type": "press_release",
+      "competitor_name": "SoFi",
+      "topics": [
+        "BaaS",
+        "Embedded Finance",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched PulseLayer, sponsor-bank infrastructure with built-in compliance tooling.",
+          "payload": {
+            "product": "PulseLayer",
+            "capability": "sponsor-bank infrastructure with built-in compliance tooling"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0115": {
+      "doc_type": "earnings_call",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Partnerships",
+        "Payments"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "SoFi",
+        "Green Dot",
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0116": {
+      "doc_type": "press_release",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "BaaS",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Marqeta unveiled HelixCore, an AI capability: real-time AI scoring that adapts to spending patterns.",
+          "payload": {
+            "product": "HelixCore",
+            "capability": "real-time AI scoring that adapts to spending patterns"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0117": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": null,
+      "topics": [
+        "Fraud Detection",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Office of the Comptroller of the Currency approved the institution's expanded banking charter.",
+          "payload": {
+            "regulator": "Office of the Comptroller of the Currency",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0118": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Block",
+      "topics": [
+        "Fraud Detection",
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Block entered the Atlanta market.",
+          "payload": {
+            "market": "Atlanta"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0119": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "SoFi",
+      "topics": [
+        "BaaS",
+        "AI",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Federal Deposit Insurance Corporation ordered SoFi to remediate compliance; $9.6 billion penalty.",
+          "payload": {
+            "regulator": "Federal Deposit Insurance Corporation",
+            "penalty": "$9.6 billion"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0120": {
+      "doc_type": "product_launch",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Digital Banking",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Nubank launched VertexRails, a redesigned mobile banking experience.",
+          "payload": {
+            "product": "VertexRails",
+            "capability": "a redesigned mobile banking experience"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0121": {
+      "doc_type": "press_release",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Digital Banking",
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Adyen unveiled LumenGrid, an AI capability: a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "LumenGrid",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0122": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Payments",
+        "Regulation"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "New York Department of Financial Services approved Plaid's expanded banking charter.",
+          "payload": {
+            "regulator": "New York Department of Financial Services",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0123": {
+      "doc_type": "press_release",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Crypto",
+        "AI",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Adyen launched CobaltRails, stablecoin settlement for merchant payouts.",
+          "payload": {
+            "product": "CobaltRails",
+            "capability": "stablecoin settlement for merchant payouts"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0124": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Block",
+      "topics": [
+        "Fraud Detection",
+        "Crypto",
+        "AI"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "New York Department of Financial Services approved Block's expanded banking charter.",
+          "payload": {
+            "regulator": "New York Department of Financial Services",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0125": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Digital Banking",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Consumer Financial Protection Bureau ordered Green Dot to remediate compliance; $102 million penalty.",
+          "payload": {
+            "regulator": "Consumer Financial Protection Bureau",
+            "penalty": "$102 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0126": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Partnerships",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Marqeta unveiled PulseEdge, an AI capability: an in-house large-language-model assistant for support agents.",
+          "payload": {
+            "product": "PulseEdge",
+            "capability": "an in-house large-language-model assistant for support agents"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta",
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0127": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Stripe",
+      "topics": [
+        "BaaS",
+        "Embedded Finance",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Stripe partnered with Meadowbrook Insurance to deliver BaaS program-management tools for fintech partners.",
+          "payload": {
+            "partner": "Meadowbrook Insurance",
+            "capability": "BaaS program-management tools for fintech partners"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe",
+        "SoFi",
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0128": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Lending",
+        "Embedded Finance"
+      ],
+      "events": [],
+      "competitors_mentioned": [
+        "Stripe",
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0129": {
+      "doc_type": "product_launch",
+      "competitor_name": "Chime",
+      "topics": [
+        "Partnerships",
+        "Crypto"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Chime launched CatalystConnect, a strategic integration partnership.",
+          "payload": {
+            "product": "CatalystConnect",
+            "capability": "a strategic integration partnership"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0130": {
+      "doc_type": "product_launch",
+      "competitor_name": "Nubank",
+      "topics": [
+        "Embedded Finance",
+        "Digital Banking",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Nubank launched QuantaRails, embedded-finance APIs that let any platform offer banking.",
+          "payload": {
+            "product": "QuantaRails",
+            "capability": "embedded-finance APIs that let any platform offer banking"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Nubank"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0131": {
+      "doc_type": "press_release",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Payments",
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "partnership",
+          "summary": "Cross River partnered with Hearthstone Bancorp to deliver sub-second settlement across the card network.",
+          "payload": {
+            "partner": "Hearthstone Bancorp",
+            "capability": "sub-second settlement across the card network"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0132": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Crypto",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "regulatory_action",
+          "summary": "Consumer Financial Protection Bureau ordered Adyen to remediate compliance; $128 million penalty.",
+          "payload": {
+            "regulator": "Consumer Financial Protection Bureau",
+            "penalty": "$128 million"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0133": {
+      "doc_type": "product_launch",
+      "competitor_name": "Cross River",
+      "topics": [
+        "Digital Banking",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Cross River launched RiskFlow, a redesigned mobile banking experience.",
+          "payload": {
+            "product": "RiskFlow",
+            "capability": "a redesigned mobile banking experience"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0134": {
+      "doc_type": "press_release",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Crypto",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Plaid unveiled ForgePilot, an AI capability: generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "product": "ForgePilot",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0135": {
+      "doc_type": "product_launch",
+      "competitor_name": "SoFi",
+      "topics": [
+        "Embedded Finance",
+        "Fraud Detection",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched AtlasRails, a banking-as-a-service layer exposed through a single API.",
+          "payload": {
+            "product": "AtlasRails",
+            "capability": "a banking-as-a-service layer exposed through a single API"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0136": {
+      "doc_type": "product_launch",
+      "competitor_name": "Stripe",
+      "topics": [
+        "Digital Banking",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Stripe launched CatalystSuite, a fully digital account-opening flow.",
+          "payload": {
+            "product": "CatalystSuite",
+            "capability": "a fully digital account-opening flow"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0137": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Chime",
+      "topics": [
+        "AI",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Chime entered the London market.",
+          "payload": {
+            "market": "London"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "Plaid",
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0138": {
+      "doc_type": "product_launch",
+      "competitor_name": "Block",
+      "topics": [
+        "Digital Banking",
+        "Lending",
+        "BaaS"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Block launched LumenBridge, fee-free early direct-deposit features.",
+          "payload": {
+            "product": "LumenBridge",
+            "capability": "fee-free early direct-deposit features"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0139": {
+      "doc_type": "earnings_call",
+      "competitor_name": "Chime",
+      "topics": [
+        "Payments",
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "ai_announcement",
+          "summary": "Chime unveiled DriftGrid, an AI capability: generative-AI copilots embedded in the merchant dashboard.",
+          "payload": {
+            "product": "DriftGrid",
+            "capability": "generative-AI copilots embedded in the merchant dashboard"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Chime",
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0140": {
+      "doc_type": "press_release",
+      "competitor_name": "Plaid",
+      "topics": [
+        "Fraud Detection",
+        "Lending"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Plaid entered the London market.",
+          "payload": {
+            "market": "London"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Plaid"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0141": {
+      "doc_type": "press_release",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Regulation",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "market_entry",
+          "summary": "Green Dot entered the Toronto market.",
+          "payload": {
+            "market": "Toronto"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0142": {
+      "doc_type": "product_launch",
+      "competitor_name": "Block",
+      "topics": [
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Block launched LumenVault, a distribution alliance reaching millions of end users.",
+          "payload": {
+            "product": "LumenVault",
+            "capability": "a distribution alliance reaching millions of end users"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Block"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0143": {
+      "doc_type": "press_release",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Lending",
+        "Digital Banking",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "executive_change",
+          "summary": "Adyen appointed Idris Delgado as Head of Embedded Finance.",
+          "payload": {
+            "person": "Idris Delgado",
+            "title": "Head of Embedded Finance"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0144": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Stripe",
+      "topics": [
+        "AI",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "New York Department of Financial Services approved Stripe's expanded banking charter.",
+          "payload": {
+            "regulator": "New York Department of Financial Services",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Stripe"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0145": {
+      "doc_type": "product_launch",
+      "competitor_name": "SoFi",
+      "topics": [
+        "BaaS",
+        "Payments"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "SoFi launched BeaconEdge, a banking-as-a-service platform for non-bank brands.",
+          "payload": {
+            "product": "BeaconEdge",
+            "capability": "a banking-as-a-service platform for non-bank brands"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "SoFi"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0146": {
+      "doc_type": "press_release",
+      "competitor_name": "Cross River",
+      "topics": [
+        "BaaS",
+        "Embedded Finance",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "funding",
+          "summary": "Cross River raised $344 million, led by Northgate Capital.",
+          "payload": {
+            "amount": "$344 million",
+            "lead_investor": "Northgate Capital"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Cross River"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0147": {
+      "doc_type": "product_launch",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "AI",
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Marqeta launched HelixLayer, a machine-learning model trained on billions of transactions.",
+          "payload": {
+            "product": "HelixLayer",
+            "capability": "a machine-learning model trained on billions of transactions"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0148": {
+      "doc_type": "product_launch",
+      "competitor_name": "Green Dot",
+      "topics": [
+        "Digital Banking"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Green Dot launched SentinelLayer, fee-free early direct-deposit features.",
+          "payload": {
+            "product": "SentinelLayer",
+            "capability": "fee-free early direct-deposit features"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Green Dot"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0149": {
+      "doc_type": "regulatory_announcement",
+      "competitor_name": "Marqeta",
+      "topics": [
+        "Fraud Detection",
+        "Partnerships"
+      ],
+      "events": [
+        {
+          "event_type": "charter_approval",
+          "summary": "Office of the Comptroller of the Currency approved Marqeta's expanded banking charter.",
+          "payload": {
+            "regulator": "Office of the Comptroller of the Currency",
+            "charter_scope": "expanded deposit products"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Marqeta"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    },
+    "doc-mock-0150": {
+      "doc_type": "product_launch",
+      "competitor_name": "Adyen",
+      "topics": [
+        "Lending",
+        "Embedded Finance",
+        "Fraud Detection"
+      ],
+      "events": [
+        {
+          "event_type": "product_launch",
+          "summary": "Adyen launched LumenVault, automated underwriting that widens credit access.",
+          "payload": {
+            "product": "LumenVault",
+            "capability": "automated underwriting that widens credit access"
+          }
+        }
+      ],
+      "competitors_mentioned": [
+        "Adyen"
+      ],
+      "is_filler": false,
+      "planted_spike": null,
+      "cluster_id": null
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0072",
+  "doc_type": "product_launch",
+  "source_name": "Stripe Newsroom",
+  "title": "Stripe Unveils DriftSuite, a BaaS Toolkit",
+  "url": "https://press.stripe.example/2025/12/11/stripe-unveils-driftsuite-a-baas-toolkit",
+  "published_at": "2025-12-11T03:28:39Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Unveils DriftSuite, a BaaS Toolkit\n\n*CHICAGO, December 11, 2025* — Stripe rolled out DriftSuite, sponsor-bank infrastructure with built-in compliance tooling. The move deepens Stripe's investment in Fraud Detection, building on graph-based detection of organized fraud rings. Operationally, Stripe expanded gross margin by 27%. Taken together, the news bears on BaaS, Fraud Detection and Digital Banking for Stripe.\n\n## Key features\n\n- Real-time dashboards that served 29 million small-business customers\n- Native integrations with Hearthstone Bancorp\n- Role-based access controls and full audit logging\n\n\"DriftSuite reflects everything our customers told us they needed,\" said Lena Brandt, Head of Embedded Finance at Stripe.\n\n## Availability and pricing\n\nDriftSuite enters general availability across Atlanta and other regions next quarter, with usage-based pricing.\n\nAbout Stripe\n\nStripe builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

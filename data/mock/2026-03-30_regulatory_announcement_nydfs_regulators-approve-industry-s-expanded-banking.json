@@ -1,0 +1,10 @@
+{
+  "id": "doc-mock-0091",
+  "doc_type": "regulatory_announcement",
+  "source_name": "New York Department of Financial Services",
+  "title": "Regulators Approve Industry's Expanded Banking Charter",
+  "url": "https://nydfs.gov.example/2026/03/30/regulators-approve-industry-s-expanded-banking",
+  "published_at": "2026-03-30T15:41:30Z",
+  "body_markdown": "# Regulators Approve Industry's Expanded Banking Charter\n\nIssued by the New York Department of Financial Services. Docket No. 2026-076. Effective March 30, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Partnerships. The New York Department of Financial Services approved the institution's application to expand its banking charter, clearing the way for new deposit products. The New York Department of Financial Services adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in a distribution alliance reaching millions of end users within the regulated perimeter.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Embedded Finance, including white-label accounts software partners can ship in a week. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the New York Department of Financial Services.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Digital Banking posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the New York Department of Financial Services. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

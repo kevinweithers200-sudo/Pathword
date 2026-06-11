@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0096",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Federal Deposit Insurance Corporation",
+  "title": "Nubank Faces $7.9 billion Order Over Digital Banking Controls",
+  "url": "https://fdic.gov.example/2025/12/28/nubank-faces-7-9-billion-order-over-digital",
+  "published_at": "2025-12-28T01:39:36Z",
+  "competitor_name": "Nubank",
+  "body_markdown": "# Nubank Faces $7.9 billion Order Over Digital Banking Controls\n\nIssued by the Federal Deposit Insurance Corporation. Docket No. 2025-049. Effective December 28, 2025.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Digital Banking. The Federal Deposit Insurance Corporation issued a consent order requiring Nubank to strengthen its compliance program and pay a $7.9 billion penalty. The Federal Deposit Insurance Corporation adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in fee-free early direct-deposit features, including Nubank.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address BaaS, including a banking-as-a-service platform for non-bank brands. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Federal Deposit Insurance Corporation.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their BaaS posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Federal Deposit Insurance Corporation. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

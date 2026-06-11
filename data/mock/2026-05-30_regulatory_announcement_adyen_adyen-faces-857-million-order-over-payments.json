@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0042",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Federal Deposit Insurance Corporation",
+  "title": "Adyen Faces $857 million Order Over Payments Controls",
+  "url": "https://fdic.gov.example/2026/05/30/adyen-faces-857-million-order-over-payments",
+  "published_at": "2026-05-30T03:41:50Z",
+  "competitor_name": "Adyen",
+  "body_markdown": "# Adyen Faces $857 million Order Over Payments Controls\n\nIssued by the Federal Deposit Insurance Corporation. Docket No. 2026-012. Effective May 30, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Payments. The Federal Deposit Insurance Corporation issued a consent order requiring Adyen to strengthen its compliance program and pay a $857 million penalty. The Federal Deposit Insurance Corporation adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in cross-border payouts in nineteen currencies, including Adyen.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address BaaS, including BaaS program-management tools for fintech partners. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Federal Deposit Insurance Corporation.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Embedded Finance posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Federal Deposit Insurance Corporation. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

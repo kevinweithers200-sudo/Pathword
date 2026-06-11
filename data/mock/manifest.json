@@ -1,0 +1,724 @@
+{
+  "generated_with": {
+    "seed": 42,
+    "count": 150
+  },
+  "schema": [
+    "id",
+    "doc_type",
+    "source_name",
+    "title",
+    "url",
+    "published_at",
+    "competitor_name?",
+    "body_markdown",
+    "is_synthetic"
+  ],
+  "window": {
+    "start": "2025-12-10T00:00:00Z",
+    "end": "2026-06-10T00:00:00Z"
+  },
+  "counts_by_doc_type": {
+    "press_release": 50,
+    "news_article": 40,
+    "regulatory_announcement": 20,
+    "earnings_call": 15,
+    "product_launch": 25
+  },
+  "counts_by_competitor": {
+    "(none)": 15,
+    "Adyen": 8,
+    "Block": 15,
+    "Chime": 15,
+    "Cross River": 14,
+    "Green Dot": 13,
+    "Marqeta": 16,
+    "Nubank": 14,
+    "Plaid": 9,
+    "SoFi": 17,
+    "Stripe": 14
+  },
+  "planted_trends": [
+    {
+      "name": "ai_fraud_feb_mar_2026",
+      "topics": [
+        "AI",
+        "Fraud Detection"
+      ],
+      "doc_count": 12,
+      "window_start": "2026-02-13T05:02:35Z",
+      "window_end": "2026-03-25T08:50:39Z",
+      "doc_ids": [
+        "doc-mock-0001",
+        "doc-mock-0002",
+        "doc-mock-0003",
+        "doc-mock-0004",
+        "doc-mock-0005",
+        "doc-mock-0006",
+        "doc-mock-0007",
+        "doc-mock-0008",
+        "doc-mock-0009",
+        "doc-mock-0010",
+        "doc-mock-0011",
+        "doc-mock-0012"
+      ],
+      "description": "Deliberate surge of AI + Fraud Detection coverage in Feb-Mar 2026, above baseline — the trend_agent z-score must flag it."
+    },
+    {
+      "name": "embedded_baas_apr_may_2026",
+      "topics": [
+        "Embedded Finance",
+        "BaaS"
+      ],
+      "doc_count": 12,
+      "window_start": "2026-04-06T06:13:40Z",
+      "window_end": "2026-05-28T03:09:53Z",
+      "doc_ids": [
+        "doc-mock-0013",
+        "doc-mock-0014",
+        "doc-mock-0015",
+        "doc-mock-0016",
+        "doc-mock-0017",
+        "doc-mock-0018",
+        "doc-mock-0019",
+        "doc-mock-0020",
+        "doc-mock-0021",
+        "doc-mock-0022",
+        "doc-mock-0023",
+        "doc-mock-0024"
+      ],
+      "description": "Deliberate cluster of Embedded Finance + BaaS coverage in Apr-May 2026, above baseline — the trend_agent z-score must flag it."
+    }
+  ],
+  "near_duplicate_clusters": [
+    {
+      "cluster_id": "cluster-01",
+      "doc_ids": [
+        "doc-mock-0025",
+        "doc-mock-0026",
+        "doc-mock-0027"
+      ],
+      "note": "Same underlying event reported by multiple outlets (dedup/RRF test)."
+    },
+    {
+      "cluster_id": "cluster-02",
+      "doc_ids": [
+        "doc-mock-0028",
+        "doc-mock-0029",
+        "doc-mock-0030"
+      ],
+      "note": "Same underlying event reported by multiple outlets (dedup/RRF test)."
+    },
+    {
+      "cluster_id": "cluster-03",
+      "doc_ids": [
+        "doc-mock-0031",
+        "doc-mock-0032"
+      ],
+      "note": "Same underlying event reported by multiple outlets (dedup/RRF test)."
+    }
+  ],
+  "ground_truth_file": "GROUND_TRUTH.json",
+  "files": [
+    {
+      "filename": "2025-12-10_news_article_marqeta_marqeta-launches-flowedge-an-ai-toolkit.json",
+      "sha256": "5a556d21df49963b34ecfa4a80a2a3cffd68e28636ba6632206a29cedb50f712"
+    },
+    {
+      "filename": "2025-12-11_product_launch_stripe_stripe-unveils-driftsuite-a-baas-toolkit.json",
+      "sha256": "a0c968c82d14f2bf57fa2f134e9b1b8f4d02b6ed31fc21a4c27458a23a2358b5"
+    },
+    {
+      "filename": "2025-12-12_product_launch_block_block-debuts-lumenbridge-a-digital-banking-suite.json",
+      "sha256": "f3af5b5e9ccdef6a948341bf689805b5c09aa1fbb41d5d261a7163430aaa5ab9"
+    },
+    {
+      "filename": "2025-12-12_product_launch_plaid_plaid-launches-lumenpilot-a-regulation-suite.json",
+      "sha256": "b8c544f3599ebfabf418f65e2d28cec918b23a4da40b4f9d560449dec5673ca7"
+    },
+    {
+      "filename": "2025-12-14_news_article_sofi_sofi-to-acquire-quillpoint-software-in-408.json",
+      "sha256": "2b9221c2526135b3faa8789f695c36eb8a821dfb006436532542df28341f4812"
+    },
+    {
+      "filename": "2025-12-17_press_release_marqeta_lending-is-reshaping-how-fintechs-compete.json",
+      "sha256": "f7d5943e01695c7655c133ed61f92ab50749b5abc313da92cad30c13355d74a0"
+    },
+    {
+      "filename": "2025-12-21_earnings_call_sofi_sofi-advances-its-partnerships-strategy.json",
+      "sha256": "dde6dda66fe1486b3b7ffbcffbbe578a0cfb440a52a1b6660e4c689d8549afb9"
+    },
+    {
+      "filename": "2025-12-26_product_launch_cross-river_cross-river-rolls-out-driftrails-a-fraud.json",
+      "sha256": "557a71153772fca1a948364aa55be403460aea3f6f76312aa1452cc005ac162c"
+    },
+    {
+      "filename": "2025-12-28_regulatory_announcement_nubank_nubank-faces-7-9-billion-order-over-digital.json",
+      "sha256": "69779894bafb6823a118d55fbf8336bc64aefe44f77072d2d785992155a49585"
+    },
+    {
+      "filename": "2026-01-02_earnings_call_marqeta_marqeta-introduces-pulseedge-an-ai-powered.json",
+      "sha256": "bfd61f2f8ffbdf4048ff209e9a01ecb016254b197bce7cfa2521b02e3388ace8"
+    },
+    {
+      "filename": "2026-01-02_press_release_green-dot_green-dot-expands-crypto-push-into-new-markets.json",
+      "sha256": "1e7794e6caf2c9e442f1357532fcb9a3e1b4044b51e1f25018b153359d7fb908"
+    },
+    {
+      "filename": "2026-01-03_press_release_marqeta_marqeta-introduces-helixcore-an-ai-powered-baas.json",
+      "sha256": "51c4989d9653402d39b1c08f1122e3741b18ac9aec15c951081e126cdd432afb"
+    },
+    {
+      "filename": "2026-01-06_press_release_cross-river_cross-river-raises-344-million-to-accelerate-baas.json",
+      "sha256": "66eed1b08ceb9b0010b5b71b234249e4b925f201228ed781dc3bee3e64c907d9"
+    },
+    {
+      "filename": "2026-01-08_product_launch_block_block-ships-lumenbridge-a-lending-toolkit.json",
+      "sha256": "c2ea59c1eaaa5a69b94bd4df5480f936ece4f2eb95272044b9baa963d0047def"
+    },
+    {
+      "filename": "2026-01-11_product_launch_sofi_sofi-launches-aperturesuite-a-partnerships-suite.json",
+      "sha256": "1299e0924d1849f4da376f380e0caa5a6ca26f396cb331446185ea6ddc5fbba8"
+    },
+    {
+      "filename": "2026-01-12_product_launch_sofi_sofi-debuts-beaconedge-a-baas-platform.json",
+      "sha256": "1c93e0daf207ba48db2c337b5fcbda4e58bdd8978f3b254e2ddc653b7445e604"
+    },
+    {
+      "filename": "2026-01-13_product_launch_stripe_stripe-rolls-out-beaconmesh-a-lending-toolkit.json",
+      "sha256": "ed1efbc4ff636ad9eb22bb72054c4c0c924a0910d1dce8232de757754b7e1dd5"
+    },
+    {
+      "filename": "2026-01-13_product_launch_stripe_stripe-ships-nimbuspilot-a-partnerships-toolkit.json",
+      "sha256": "84ab4925c69145e1c2b9da420013e26ce34588a500a0e9ca9d66140a5bd747ed"
+    },
+    {
+      "filename": "2026-01-14_product_launch_nubank_nubank-launches-vertexrails-a-digital-banking.json",
+      "sha256": "b3f9904f8edd490b75e2fff45325a31774d7b56aee7bedf521974bc9823ffa9b"
+    },
+    {
+      "filename": "2026-01-15_press_release_chime_chime-to-acquire-beacon-hill-credit-union-in-852.json",
+      "sha256": "64580479cc46b6283b14436d94e28d66b40319e7493e7c735b8dc25464eb3b23"
+    },
+    {
+      "filename": "2026-01-16_product_launch_sofi_sofi-unveils-quantarails-a-crypto-toolkit.json",
+      "sha256": "5f93293414bdb047615c20e2371fdd72a6c4a1e63d798d1df960911ba2af3fdc"
+    },
+    {
+      "filename": "2026-01-17_earnings_call_sofi_sofi-names-ingrid-kozlov-as-chief-risk-officer.json",
+      "sha256": "1588d62bc836905a3561e262c0cbf6232d311537ee671f7324ea17c16d0f0daf"
+    },
+    {
+      "filename": "2026-01-17_news_article_chime_chime-to-acquire-beacon-hill-credit-union-in-852.json",
+      "sha256": "b9c40cc6689708448381f867108c28bdc2ce36409a0e5139901f80ae5bdc3b3d"
+    },
+    {
+      "filename": "2026-01-17_press_release_industry_industry-names-wei-delgado-as-svp-of-engineering.json",
+      "sha256": "5840e06d3d50077979b42be0bddf4ddab93dc4c98c2fd7e2a65183c409ec8cee"
+    },
+    {
+      "filename": "2026-01-18_news_article_chime_chime-to-acquire-beacon-hill-credit-union-in-852.json",
+      "sha256": "91ce001529b8b87ced6cc557d6a4ad79fae054b6586eb914249159d904f0cf5f"
+    },
+    {
+      "filename": "2026-01-18_regulatory_announcement_green-dot_green-dot-faces-102-million-order-over-digital.json",
+      "sha256": "32122683e26c8b701c640a5707cac21980bc5b502f839a6645dc0935a3fdb15f"
+    },
+    {
+      "filename": "2026-01-19_press_release_cross-river_cross-river-expands-lending-push-into-new-markets.json",
+      "sha256": "d5fdf463d7fad5903a9d0fd4724eaf3d8803772241e754dde23e73db2ab49d49"
+    },
+    {
+      "filename": "2026-01-23_product_launch_block_block-unveils-lumenvault-a-partnerships-toolkit.json",
+      "sha256": "e9d2385d6669ca2f4616cabc91ac14398e90ead1ce5050614d4295fae1019f18"
+    },
+    {
+      "filename": "2026-01-25_press_release_marqeta_marqeta-names-greta-dubois-as-chief-financial.json",
+      "sha256": "fce1c45a0e6a77a8d525e94791feb883e98baefae515dd43a5ae96db038de61d"
+    },
+    {
+      "filename": "2026-01-26_press_release_sofi_sofi-introduces-riskguard-an-ai-powered-fraud.json",
+      "sha256": "d5fb07a1768dd13261d3e47e7c15ab53e4f61ac0ff10ba7189ce33b19cb027ee"
+    },
+    {
+      "filename": "2026-01-27_earnings_call_block_block-expands-fraud-detection-push-into-new.json",
+      "sha256": "678f3e8fa8a9e2fa84c80be58f389ecb5266a96de7a5ae7a7684b87acd87db2a"
+    },
+    {
+      "filename": "2026-01-27_earnings_call_plaid_plaid-partners-with-riverstone-manufacturing-to.json",
+      "sha256": "3b4f0814aa7a38eb78c6474a35ae990188ac92d2bd79f8414f9b59c752574826"
+    },
+    {
+      "filename": "2026-01-27_regulatory_announcement_fdic_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "a57beb26930c9590499272ecbba3b74a8673e28cf71dc1d3f34c4c99134e912d"
+    },
+    {
+      "filename": "2026-01-30_news_article_marqeta_marqeta-expands-regulation-push-into-new-markets.json",
+      "sha256": "f2d6feacb93366e1c8e49085fed7c6507c98eb9b82abcce8276d9e6d114e453a"
+    },
+    {
+      "filename": "2026-02-02_news_article_sofi_what-embedded-finance-momentum-means-for-the.json",
+      "sha256": "0b37fbc1024229d5138d151c4bca5e81e0de3e66bd2e7d77b76049973128097a"
+    },
+    {
+      "filename": "2026-02-02_regulatory_announcement_adyen_adyen-faces-128-million-order-over-crypto-controls.json",
+      "sha256": "3aa43ffbcf30481da5b26768816fc9c459c2cae113223fe8678c02e5e085dd29"
+    },
+    {
+      "filename": "2026-02-02_regulatory_announcement_nydfs_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "f4ce76efdc34855e73bc081845e6e38e6a1e35d25a0414104886b09e681d0187"
+    },
+    {
+      "filename": "2026-02-06_press_release_adyen_adyen-names-idris-delgado-as-head-of-embedded.json",
+      "sha256": "169965d7df415b5b3b40b354e91ed0f4801c1b1c36f2f05fa38829d5acadbba4"
+    },
+    {
+      "filename": "2026-02-06_press_release_block_block-to-acquire-halcyon-mobility-in-3-0-billion.json",
+      "sha256": "e7fdd923eb451c05c1162f4436ce991a82059e086e5a3cf74da4dc3528e94a8f"
+    },
+    {
+      "filename": "2026-02-06_press_release_nubank_nubank-raises-380-million-to-accelerate.json",
+      "sha256": "b3cb83de3740b7a6b23ddf7555b54ee38ce5e4cca953c16f7bb61e089d2e2d30"
+    },
+    {
+      "filename": "2026-02-08_earnings_call_plaid_plaid-expands-lending-push-into-new-markets.json",
+      "sha256": "f6d0adbebd2ae36ac850a7dd3e175d10821a8535aadd95219115acc6f41b6b9f"
+    },
+    {
+      "filename": "2026-02-09_press_release_adyen_adyen-launches-cobaltrails-a-crypto-suite.json",
+      "sha256": "cc1cc67a07e69edd5eeeacc342164b9cbc5cedb79c6749cde2f58e8d45d01faf"
+    },
+    {
+      "filename": "2026-02-10_press_release_block_block-partners-with-lumora-telecom-to-expand.json",
+      "sha256": "3a11864901654a1f927ab0a0dae1b554c29fae2e904cce7a6710760751219bee"
+    },
+    {
+      "filename": "2026-02-11_press_release_chime_chime-introduces-helixcore-an-ai-powered-payments.json",
+      "sha256": "c08d1fff9de84bc26614db81d361613c520059f4ba143fc928cae6514c71c36c"
+    },
+    {
+      "filename": "2026-02-11_press_release_plaid_plaid-expands-fraud-detection-push-into-new.json",
+      "sha256": "e929020aac0845d5fa14651644b4e6e44677816755b86820f4c4d67250842e5a"
+    },
+    {
+      "filename": "2026-02-13_news_article_block_block-partners-with-brightside-health-to-expand-ai.json",
+      "sha256": "887b34cb3a3a218b1c5512e7d62d699be8165bcedb562a11fd23a5a5b76ddc2a"
+    },
+    {
+      "filename": "2026-02-15_press_release_adyen_adyen-introduces-lumengrid-an-ai-powered-digital.json",
+      "sha256": "414432cad8401a1c6afbacae172b180f7d1d04e8fbf9fd52bba6640b8c00d219"
+    },
+    {
+      "filename": "2026-02-15_press_release_nubank_nubank-launches-orbitsuite-a-crypto-toolkit.json",
+      "sha256": "412820c31ade4f6cf13cef8e38df83d65d3235d0a4c05e457c951c9f2cc985fe"
+    },
+    {
+      "filename": "2026-02-15_product_launch_green-dot_green-dot-unveils-sentinellayer-a-digital-banking.json",
+      "sha256": "ab6a0ffd2778a6439970d66757d97687f6073c9ca28729b9bba6019810b96faf"
+    },
+    {
+      "filename": "2026-02-17_news_article_chime_chime-partners-with-hearthstone-bancorp-to-expand.json",
+      "sha256": "cc8af559951ab1b4565798febd82a53c6cd2a7f146f2a056708a3ec987253969"
+    },
+    {
+      "filename": "2026-02-18_product_launch_chime_chime-unveils-vertexguard-an-ai-suite.json",
+      "sha256": "465347b872b8754f4bc5140d7f9c27d5d27dcfce310dc4be150d1feceaf5103d"
+    },
+    {
+      "filename": "2026-02-19_press_release_green-dot_green-dot-to-acquire-vantage-mobility-in-5-3.json",
+      "sha256": "ad5073c13a83156f69513b12063cabfa5af6716fb26338c9e9b5ac3847406645"
+    },
+    {
+      "filename": "2026-02-19_press_release_stripe_stripe-expands-payments-push-into-new-markets.json",
+      "sha256": "1d0c9af55ac82317220c042f588f183d907bd889ec834e27efcf3deaab91f855"
+    },
+    {
+      "filename": "2026-02-20_news_article_sofi_sofi-partners-with-cardinal-freight-to-expand-ai.json",
+      "sha256": "0e740fd77f926f13dae1fdc40938c098c79ff51854af34ee5366251bc2d29661"
+    },
+    {
+      "filename": "2026-02-20_regulatory_announcement_stripe_regulators-approve-stripe-s-expanded-banking.json",
+      "sha256": "bc53e52ef4daf24c30a5aae9060e5c4babd8b9b4f35808e8871d9468f4f0b434"
+    },
+    {
+      "filename": "2026-02-22_product_launch_nubank_nubank-launches-quantarails-an-embedded-finance.json",
+      "sha256": "e280ef9d3d8b5ae36ab24a89f0f8bebfe0fdbc66f370d427676a7e9120e7fa94"
+    },
+    {
+      "filename": "2026-02-22_product_launch_stripe_stripe-rolls-out-catalystsuite-a-digital-banking.json",
+      "sha256": "1ee11518a913a43a26dd0fab5bc42bcd8c737f9a1ba361370132804f4c0553df"
+    },
+    {
+      "filename": "2026-02-24_news_article_nubank_nubank-ships-driftcore-an-ai-suite.json",
+      "sha256": "1b11c0b8cf634c4b105adb8225e74368886576a0a85e8cb9de36e0c5f7a933e4"
+    },
+    {
+      "filename": "2026-02-28_regulatory_announcement_block_regulators-approve-block-s-expanded-banking.json",
+      "sha256": "a8fdd43dd2a2c4ef7791fe06510bff8baa2bf6270667aecc847cf14057fa9564"
+    },
+    {
+      "filename": "2026-03-01_news_article_plaid_five-forces-driving-partnerships-this-quarter.json",
+      "sha256": "59d6cca9ac12db755ee2975ef859b4d21a936a811c44d22e15418d2c370c70be"
+    },
+    {
+      "filename": "2026-03-03_product_launch_nubank_nubank-rolls-out-helixengine-a-baas-toolkit.json",
+      "sha256": "8b5c235cc9601c461e50d581409384d4d74d5721a1f4dab70bdff61835293124"
+    },
+    {
+      "filename": "2026-03-04_news_article_green-dot_green-dot-partners-with-beacon-hill-credit-union.json",
+      "sha256": "ba0a38f0b4c0996e208a4dbcf3773d2c689dea54924c98f7d7d4ad935a54560a"
+    },
+    {
+      "filename": "2026-03-04_product_launch_marqeta_marqeta-debuts-cobaltmesh-a-baas-platform.json",
+      "sha256": "6ac7887ab49eeec4d7fcd7f58a4bf223a252a606c2a33e50d552c19208b50a09"
+    },
+    {
+      "filename": "2026-03-05_news_article_nubank_nubank-introduces-ledgerguard-an-ai-powered-ai.json",
+      "sha256": "580d1d9b3824d85a75b67710060a3cfdc72176ba76717d30fa83f73d0a3f4d9b"
+    },
+    {
+      "filename": "2026-03-05_regulatory_announcement_nydfs_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "290fe902b6f1a10dabfdaf9aabcddcfe67f8060b48d56a65298f747324e4357e"
+    },
+    {
+      "filename": "2026-03-06_product_launch_cross-river_cross-river-unveils-riskflow-a-digital-banking.json",
+      "sha256": "41fea551df4ef39168d685805d145ecae8bf2695784900ea4f40b78c5832d940"
+    },
+    {
+      "filename": "2026-03-09_earnings_call_stripe_stripe-advances-its-lending-strategy.json",
+      "sha256": "3e931d4c0f2b62825c671201e607f5339b8d14f0f261a12df05e7c74de10acdd"
+    },
+    {
+      "filename": "2026-03-10_press_release_industry_industry-expands-fraud-detection-push-into-new.json",
+      "sha256": "26416d7df14b21d6f9d98ac80c5fb7fdbad2e446b51df3d4b7b9a3a2c70f4632"
+    },
+    {
+      "filename": "2026-03-10_regulatory_announcement_cfpb_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "a9b11bb03d6bfe8fcaee6b4d7717b16b1111f390719452c8fa13fe131619b661"
+    },
+    {
+      "filename": "2026-03-11_regulatory_announcement_fdic_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "483808834b4fb81bf87c85508c539affec66e127f2f1d521ef8ee9a5337ca28b"
+    },
+    {
+      "filename": "2026-03-13_press_release_chime_chime-expands-partnerships-push-into-new-markets.json",
+      "sha256": "e774a3280e3d58832fc86a36be55f06d183ebc095ac10c6eca7995e955163b15"
+    },
+    {
+      "filename": "2026-03-14_news_article_cross-river_cross-river-introduces-apertureconnect-an-ai.json",
+      "sha256": "6f2730a51dc7c252653fef3eb714824aa33daab68c71180b0a8d738f1d0713e0"
+    },
+    {
+      "filename": "2026-03-14_news_article_marqeta_marqeta-partners-with-tideline-logistics-to.json",
+      "sha256": "c6bcd84e4cb0b61d5412dab519e2054c70f1a503ac16ce77efbab7abbac39b8a"
+    },
+    {
+      "filename": "2026-03-20_earnings_call_cross-river_cross-river-advances-its-partnerships-strategy.json",
+      "sha256": "5820d745888cf1c8dc1f0db6367bb246264efc0a22f68349a9e797aac92f917a"
+    },
+    {
+      "filename": "2026-03-20_news_article_stripe_stripe-introduces-pulsegrid-an-ai-powered-ai.json",
+      "sha256": "dcdfa7b8b188ef7abedbf7459f49f3f02ee537c7f9698fe2a2558d5afd29d0ae"
+    },
+    {
+      "filename": "2026-03-20_regulatory_announcement_federal-reserve_industry-faces-6-8-billion-order-over-fraud.json",
+      "sha256": "2be1c0ca3ebfd148b126a0bed44e5a5792b0addfcf4817165637b8db18bbec30"
+    },
+    {
+      "filename": "2026-03-21_press_release_cross-river_cross-river-expands-baas-push-into-new-markets.json",
+      "sha256": "6b32bb515e23c15560309bdf5706facb753d35f3339244ddfa0e3107614b50ff"
+    },
+    {
+      "filename": "2026-03-21_press_release_nubank_nubank-expands-baas-push-into-new-markets.json",
+      "sha256": "6e4c9e0ca19070884280bb5ec36ecdfc0c5a5a18861ef188efcd2ce3b0f528e3"
+    },
+    {
+      "filename": "2026-03-22_news_article_block_block-debuts-summitvault-an-ai-platform.json",
+      "sha256": "7577c98ed6b932352461b0214c76ffc4a478d887f0f6201b1d1328b7d0d6c547"
+    },
+    {
+      "filename": "2026-03-22_news_article_marqeta_marqeta-introduces-cobaltflow-an-ai-powered-ai.json",
+      "sha256": "258cacd857f7bbb3089655be4ccc203508a9a6a34e297932f8810cd5e4786879"
+    },
+    {
+      "filename": "2026-03-23_news_article_marqeta_marqeta-launches-sentinelmesh-an-ai-toolkit.json",
+      "sha256": "4bd8cc0f6e2d354102fdeebf798c5b94f903d0581f6d3dc7468ae19b38950dff"
+    },
+    {
+      "filename": "2026-03-23_regulatory_announcement_cfpb_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "1490776d36687b569848e8762ad08423917a6c903fdfaa07a591652407bf35c4"
+    },
+    {
+      "filename": "2026-03-24_news_article_marqeta_marqeta-expands-crypto-push-into-new-markets.json",
+      "sha256": "48bf486e409223913728aa5de684c180ae9d557ce0d4379303385f49d67daea6"
+    },
+    {
+      "filename": "2026-03-25_news_article_cross-river_cross-river-introduces-atlascore-an-ai-powered-ai.json",
+      "sha256": "dfddbbd0eb6510eed4e94c9609d62b55870f3cb9617533e46b5de4f0444fe47f"
+    },
+    {
+      "filename": "2026-03-25_press_release_green-dot_green-dot-expands-regulation-push-into-new-markets.json",
+      "sha256": "fad4adaade9687f5e1d4a1d6343ff55e0af9430b954dd7b15167f3b606419381"
+    },
+    {
+      "filename": "2026-03-25_press_release_sofi_sofi-launches-pulselayer-a-baas-toolkit.json",
+      "sha256": "af745fcbaf7b4866ad359de0d7357c5a48fbfc3ce3da81c97d9fd8a0cab7e17e"
+    },
+    {
+      "filename": "2026-03-25_press_release_sofi_sofi-partners-with-granite-peak-outfitters-to.json",
+      "sha256": "c90436a4e84be25d1516b85f44822543902f528122c56e4f17c010df4003e29a"
+    },
+    {
+      "filename": "2026-03-26_earnings_call_stripe_stripe-partners-with-meadowbrook-insurance-to.json",
+      "sha256": "40500955dfb6d1a40826ed6313b2ad249b74f880761e734f3550b6affd647ec0"
+    },
+    {
+      "filename": "2026-03-26_press_release_nubank_nubank-names-anders-farrell-as-svp-of-engineering.json",
+      "sha256": "1fba048e454d4d1f4d254b11870290219f690d3e1c48e15e43e3ee050bbb4f0d"
+    },
+    {
+      "filename": "2026-03-27_news_article_block_block-names-camila-hoffmann-as-chief-technology.json",
+      "sha256": "26a88279b491e26d5e509d98d9c894b37ec44f2787a2466febf4513597220400"
+    },
+    {
+      "filename": "2026-03-27_press_release_industry_industry-launches-atlasbridge-a-partnerships-suite.json",
+      "sha256": "711c422a3927080c20c3b9a38cfb91055eaed80627c7c15559b78aa426236fab"
+    },
+    {
+      "filename": "2026-03-27_press_release_marqeta_marqeta-to-acquire-cardinal-freight-in-524.json",
+      "sha256": "99668c34fa254e02bce2f6314cf4aa8958793079f899987eab3d0be8fed1de6f"
+    },
+    {
+      "filename": "2026-03-27_regulatory_announcement_block_regulators-approve-block-s-expanded-banking.json",
+      "sha256": "47a98b25515c43c1faf560a8154cf5da74396eae26bd2896a883a133bdb6db4f"
+    },
+    {
+      "filename": "2026-03-28_press_release_stripe_what-embedded-finance-momentum-means-for-the.json",
+      "sha256": "1c54646596556858c4b5c6fde8ed57d0503b8091d2d50f7e7ea448e70de4b57b"
+    },
+    {
+      "filename": "2026-03-28_product_launch_cross-river_cross-river-debuts-keystonerails-a-lending-toolkit.json",
+      "sha256": "b13887f812374b4ef4ac15e196dbacc70a8f21784d79d6a871fbf7525f96df15"
+    },
+    {
+      "filename": "2026-03-30_regulatory_announcement_nydfs_regulators-approve-industry-s-expanded-banking.json",
+      "sha256": "1f732c4952322df8a3d6b92a45f3596137a9b460ffa5fc47f4d552ce59d6c5df"
+    },
+    {
+      "filename": "2026-03-31_news_article_plaid_five-forces-driving-crypto-this-quarter.json",
+      "sha256": "3933e57af783eb336346af8f2196f26ea7e68a90c4108030980b4f35038aed7b"
+    },
+    {
+      "filename": "2026-03-31_product_launch_adyen_adyen-debuts-lumenvault-a-lending-toolkit.json",
+      "sha256": "c7b5abf3388b9d787f3acc991605409e52c4d4eacb6b4d0ba361d115394fbe43"
+    },
+    {
+      "filename": "2026-04-01_press_release_block_block-rolls-out-forgebridge-a-payments-toolkit.json",
+      "sha256": "511f859e02f69086d8ebf79e6d7d9ed100b42bd39e8244551bb42bfaad8cf035"
+    },
+    {
+      "filename": "2026-04-03_earnings_call_chime_chime-expands-ai-push-into-new-markets.json",
+      "sha256": "e5cb77cfd6c99142955aff2ce5bea260ce503cc5d5e0aaebcc41e1d878601d0a"
+    },
+    {
+      "filename": "2026-04-04_press_release_industry_industry-names-quentin-dubois-as-chief-product.json",
+      "sha256": "a353e72b55ff42bf08d4556d919eec8428792dc7cecde9ba41bbc110793abdac"
+    },
+    {
+      "filename": "2026-04-06_news_article_adyen_adyen-expands-embedded-finance-push-into-new.json",
+      "sha256": "68630104c2b46a03b01239d46f8388f6406db5d04efa46e29dd64eefe78d26fc"
+    },
+    {
+      "filename": "2026-04-07_news_article_sofi_sofi-debuts-forgestack-an-embedded-finance-toolkit.json",
+      "sha256": "049017df3f86a18e1b58837d3ff6db86ed2a538d4898a8f566af1f58dcc0f17b"
+    },
+    {
+      "filename": "2026-04-09_press_release_cross-river_regulators-approve-cross-river-s-expanded-banking.json",
+      "sha256": "6363c207c6e82d90eda691d9fafec43f28b91ef8a4e25b627f92a2dd53f9d02f"
+    },
+    {
+      "filename": "2026-04-10_news_article_cross-river_regulators-approve-cross-river-s-expanded-banking.json",
+      "sha256": "e6770049fb2a4d05d774c4623e2cc38110207c4f4e8166794052c91014429684"
+    },
+    {
+      "filename": "2026-04-16_regulatory_announcement_federal-reserve_industry-faces-4-0-billion-order-over-crypto.json",
+      "sha256": "2d94122e87fd3e2e492dfc2197b7352e03db67cda8f09cdab4935cd40db1d17f"
+    },
+    {
+      "filename": "2026-04-17_earnings_call_marqeta_marqeta-partners-with-hearthstone-bancorp-to.json",
+      "sha256": "bb6c220276eb70122f63fb83cf64eaa4c3da3284a14faa264005230c1b7d9e55"
+    },
+    {
+      "filename": "2026-04-17_news_article_green-dot_what-embedded-finance-momentum-means-for-the.json",
+      "sha256": "7a533159ef1c9ebb601082b4ba11c272fa297eb7e15a30749fe7da24efcd5e7e"
+    },
+    {
+      "filename": "2026-04-18_press_release_cross-river_cross-river-introduces-lumengrid-an-ai-powered.json",
+      "sha256": "f7d52efb3edf5d9377d0f6636a206707473c1dc30aac77f3b4aee5252ebcf85a"
+    },
+    {
+      "filename": "2026-04-19_news_article_nubank_nubank-partners-with-quillpoint-software-to.json",
+      "sha256": "dd1d2fc1aed4029fcb78d7d9fba3675b5272d9894a05bca76dd7855180fa35d7"
+    },
+    {
+      "filename": "2026-04-23_news_article_green-dot_green-dot-launches-helixsuite-an-embedded-finance.json",
+      "sha256": "1856de392c299d9304c65d2b0cb6c15a7e74d663d21d17f92a544f8901a0533a"
+    },
+    {
+      "filename": "2026-04-23_press_release_block_block-introduces-driftmesh-an-ai-powered-embedded.json",
+      "sha256": "94e4a33a384e8242f81377751bab44134155e50e38a779a1ebb28e44777229f8"
+    },
+    {
+      "filename": "2026-04-23_regulatory_announcement_plaid_regulators-approve-plaid-s-expanded-banking.json",
+      "sha256": "80e8b91abba59201311706da47bd4481a2c6e8155084e38014797d40e2dce7de"
+    },
+    {
+      "filename": "2026-04-25_news_article_block_block-ships-quantarails-an-embedded-finance-suite.json",
+      "sha256": "4aa524e63efffb7bb0ebe160a7e454e16ebb42ebbc8b5da0e4d3d3c037eba26f"
+    },
+    {
+      "filename": "2026-04-25_product_launch_chime_chime-unveils-catalystconnect-a-partnerships-suite.json",
+      "sha256": "5f109945a1dcfb3f5ff705dfca61e3d8fc1ea243adb08ebb83cb87fa9692aef1"
+    },
+    {
+      "filename": "2026-04-26_press_release_chime_chime-raises-3-3-billion-to-accelerate.json",
+      "sha256": "d30e6e756caa02e835bae28193a1a1b90d668105ac84c3852e6f93c2950ca403"
+    },
+    {
+      "filename": "2026-04-26_regulatory_announcement_nubank_regulators-approve-nubank-s-expanded-banking.json",
+      "sha256": "727d62f7a0c7be40f6f8a989792b12f49314d4080a323eaaf2d7d85e91c5bfed"
+    },
+    {
+      "filename": "2026-05-01_press_release_chime_chime-expands-regulation-push-into-new-markets.json",
+      "sha256": "06f5349689a16949b0cb50e2cb766125712b0f910c0a40b677583f0296b1a234"
+    },
+    {
+      "filename": "2026-05-01_press_release_marqeta_marqeta-names-elena-dubois-as-chief-product.json",
+      "sha256": "e68130326c71b824f70b93cf790fb7808cbc0521cdae29dcd7cb6b817704c853"
+    },
+    {
+      "filename": "2026-05-04_earnings_call_chime_chime-partners-with-ferncliff-energy-to-expand.json",
+      "sha256": "05bb58282c4a167fad9c0247952287f02089dee7d7ccd5ac580cb8277e6ce5e5"
+    },
+    {
+      "filename": "2026-05-07_regulatory_announcement_sofi_sofi-faces-9-6-billion-order-over-baas-controls.json",
+      "sha256": "5d8552a0481529527dad5d04da5dda5a88b448559f3f1bcd41cf3226e347ba42"
+    },
+    {
+      "filename": "2026-05-09_press_release_cross-river_cross-river-partners-with-hearthstone-bancorp-to.json",
+      "sha256": "72c237b943f8958f3e9f1442bf811e6a93100dfc678c628063a2b2cc9d7a44bf"
+    },
+    {
+      "filename": "2026-05-09_press_release_industry_industry-names-aisha-novak-as-chief-operating.json",
+      "sha256": "57c7b43a55d8fdd4df60d19f241cbda7337d042d1c5a9a84edf6cc262f08b3d8"
+    },
+    {
+      "filename": "2026-05-10_earnings_call_chime_chime-introduces-driftgrid-an-ai-powered-payments.json",
+      "sha256": "49082d3e0308af2f785b8501a9361ffbde3a4a6252c51f956d3a0f771dde6d64"
+    },
+    {
+      "filename": "2026-05-11_news_article_sofi_sofi-unveils-riskbridge-an-embedded-finance.json",
+      "sha256": "a7b350f104450d9488bbd161299e464dc84fc0865a5b4d0c8ab5fcce76b2fc00"
+    },
+    {
+      "filename": "2026-05-12_news_article_block_block-partners-with-acorn-retail-group-to-expand.json",
+      "sha256": "20854d25614fb4c0c3539c507beab8116bc7b5deae93a2a4d17bca9d9c98f5da"
+    },
+    {
+      "filename": "2026-05-14_news_article_chime_chime-rolls-out-sentinellayer-an-embedded-finance.json",
+      "sha256": "e16bd917fe906362590aa603810f584281456dd6e5c40bf05d85289d39a3a5ee"
+    },
+    {
+      "filename": "2026-05-17_press_release_green-dot_green-dot-unveils-ledgerpilot-a-baas-suite.json",
+      "sha256": "2453d7bfa9835ceb59fd1627ae1f11dff654760d68c84f8ae706471aaa592da1"
+    },
+    {
+      "filename": "2026-05-18_press_release_sofi_digital-banking-is-reshaping-how-fintechs-compete.json",
+      "sha256": "ac0f3eb476049e332b96cd58c11fb60f947311f9e8191e798beb551342cc52d2"
+    },
+    {
+      "filename": "2026-05-20_news_article_stripe_stripe-debuts-summitgrid-an-embedded-finance.json",
+      "sha256": "608781718495253fbe3bfbd692489448a21499abfa381b6a65f1e4d46abecc17"
+    },
+    {
+      "filename": "2026-05-20_press_release_adyen_the-state-of-payments-heading-into-2026.json",
+      "sha256": "8d758fce63cc41b946a9ffbfa8d6173b9c420c74e2265d807ae1889ee5b4d91f"
+    },
+    {
+      "filename": "2026-05-23_news_article_sofi_sofi-unveils-nimbusgrid-an-embedded-finance.json",
+      "sha256": "06debd6e0f2c443edd4c253bc2ad766d7abafc7be7b7b32951b423f8e988e132"
+    },
+    {
+      "filename": "2026-05-23_regulatory_announcement_marqeta_regulators-approve-marqeta-s-expanded-banking.json",
+      "sha256": "e9fd5d5e5f46d5f3a57b8206646d2c9f6dcad9d71f91869cc625882c308d8168"
+    },
+    {
+      "filename": "2026-05-24_earnings_call_cross-river_cross-river-introduces-sentinelvault-an-ai.json",
+      "sha256": "a088710a0de1af42374e8845650236a9069aeeecaf8036b2a677e3b05306e993"
+    },
+    {
+      "filename": "2026-05-24_earnings_call_nubank_nubank-partners-with-ferncliff-energy-to-expand.json",
+      "sha256": "3bbd7d67e383d899e517bf5aa4d6f2445cbdb983ed417053a218331c0c113aed"
+    },
+    {
+      "filename": "2026-05-25_press_release_stripe_stripe-names-aisha-aldridge-as-chief-technology.json",
+      "sha256": "66bc89049d9eff497865aa1d8d8e44e507f0c8b9653e44de5881d5212c403d7f"
+    },
+    {
+      "filename": "2026-05-25_product_launch_sofi_sofi-unveils-atlasrails-an-embedded-finance.json",
+      "sha256": "0675285b89056253adf0e3c52b93d591a6f49f216f50f05c8f0c965788b7bb1a"
+    },
+    {
+      "filename": "2026-05-26_news_article_chime_chime-expands-embedded-finance-push-into-new.json",
+      "sha256": "d6369b3627afac25f1af3107e73ccdba4bb77d5c9b53878beb5eee961d53d35e"
+    },
+    {
+      "filename": "2026-05-26_press_release_plaid_plaid-partners-with-westbrook-pharmacy-group-to.json",
+      "sha256": "13f3a994990f36aee32faf028bd5a22e23196faac9daf1e2ad395b1231d80989"
+    },
+    {
+      "filename": "2026-05-28_news_article_stripe_stripe-ships-vertexgrid-an-embedded-finance.json",
+      "sha256": "dfd71926b11aa515dacd75b9ac4941ee7bc2534b2227b0ff3209a8b3e096824f"
+    },
+    {
+      "filename": "2026-05-30_regulatory_announcement_adyen_adyen-faces-857-million-order-over-payments.json",
+      "sha256": "1e20e848c2d95c1288b095eef135a2bdda361579fde9c040aee30abef0925931"
+    },
+    {
+      "filename": "2026-05-31_news_article_moneystack-daily_industry-introduces-keystoneflow-an-ai-powered.json",
+      "sha256": "fc790f0c8ce12a141528c3d43005285d2a49c6c110a8e131e31c257c3c1b980b"
+    },
+    {
+      "filename": "2026-06-01_press_release_green-dot_green-dot-partners-with-vantage-mobility-to.json",
+      "sha256": "cdffe21dd49b38242ec92582ecec7f38daf13009198fbc62088ae327b8282e4a"
+    },
+    {
+      "filename": "2026-06-01_press_release_nubank_nubank-expands-crypto-push-into-new-markets.json",
+      "sha256": "1359d21d9427466771aa7855d145506b9d379e8990a6fa3b671f4289d4d8b9f5"
+    },
+    {
+      "filename": "2026-06-02_news_article_green-dot_green-dot-partners-with-vantage-mobility-to-0030.json",
+      "sha256": "9f0a2b849e003319d44ef3aa0b0e27a6aa4a2a8879a437a6baee8e5bbdab7097"
+    },
+    {
+      "filename": "2026-06-02_news_article_green-dot_green-dot-partners-with-vantage-mobility-to.json",
+      "sha256": "3a5450177c29469851f37b99d835dc8c0ad57bbb4c8cce46b23db536b85624f3"
+    },
+    {
+      "filename": "2026-06-02_product_launch_green-dot_green-dot-launches-beaconconnect-a-crypto-suite.json",
+      "sha256": "4d56a5a3e0fe72de4bfdada14a04619cb2d74b9f12c24647189cbe9a8836b88d"
+    },
+    {
+      "filename": "2026-06-02_product_launch_marqeta_marqeta-launches-helixlayer-an-ai-suite.json",
+      "sha256": "60bc09a3200cc89e876d18c213716d236649485cbd0935ff81d114a3de33bc36"
+    },
+    {
+      "filename": "2026-06-03_press_release_stripe_stripe-introduces-lumenguard-an-ai-powered-fraud.json",
+      "sha256": "6dbf63784689570e26b9cdabe16db3028265e6f3c823e9a18c5b5bbfa94e67f8"
+    },
+    {
+      "filename": "2026-06-09_press_release_plaid_plaid-introduces-forgepilot-an-ai-powered-crypto.json",
+      "sha256": "1239dc606b455a212ed7ea3d257ac930df24c9288d5dcfb5e793a2f0b6307f13"
+    }
+  ]
+}

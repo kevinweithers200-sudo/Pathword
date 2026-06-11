@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0106",
+  "doc_type": "product_launch",
+  "source_name": "Block Newsroom",
+  "title": "Block Ships LumenBridge, a Lending Toolkit",
+  "url": "https://press.block.example/2026/01/08/block-ships-lumenbridge-a-lending-toolkit",
+  "published_at": "2026-01-08T11:05:56Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Block Ships LumenBridge, a Lending Toolkit\n\n*TORONTO, January 8, 2026* — Block introduced LumenBridge, instant credit lines for small-business customers. Central to the announcement is generative-AI copilots embedded in the merchant dashboard, which Block frames as a AI bet. Taken together, the news bears on Lending and AI for Block.\n\n## Key features\n\n- Real-time dashboards that processed $5.7 billion in total payment volume\n- Built-in support for generative-AI copilots embedded in the merchant dashboard\n- Role-based access controls and full audit logging\n- A self-serve onboarding flow that activates in minutes\n\n\"LumenBridge reflects everything our customers told us they needed,\" said Yara Delgado, SVP of Engineering at Block.\n\n## Availability and pricing\n\nLumenBridge is generally available today, with pricing starting at $245 per month.\n\nAbout Block\n\nBlock builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

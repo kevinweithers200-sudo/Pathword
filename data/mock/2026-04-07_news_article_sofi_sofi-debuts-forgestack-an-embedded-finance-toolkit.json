@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0014",
+  "doc_type": "news_article",
+  "source_name": "Capital Beat",
+  "title": "SoFi Debuts ForgeStack, an Embedded Finance Toolkit",
+  "url": "https://www.capital-beat.example/2026/04/07/sofi-debuts-forgestack-an-embedded-finance-toolkit",
+  "published_at": "2026-04-07T13:03:14Z",
+  "competitor_name": "SoFi",
+  "body_markdown": "# SoFi Debuts ForgeStack, an Embedded Finance Toolkit\n\n*By Simone Aldridge — Capital Beat*\n\nSoFi began offering ForgeStack, embedded payment and lending modules for vertical SaaS. The initiative touches several of SoFi's priorities, spanning Embedded Finance, BaaS and AI.\n\nThe move deepens SoFi's investment in Embedded Finance, building on a banking-as-a-service layer exposed through a single API. Management noted the company reduced fraud losses by 10% over the trailing quarter. Early adopters such as Vantage Mobility have begun piloting the capability.\n\nThe move deepens SoFi's investment in Embedded Finance, building on white-label accounts software partners can ship in a week. Operationally, SoFi increased revenue 47% year over year. Analysts expect competitors to respond within the next two quarters.\n\nSoFi has been expanding its AI capabilities, most recently with an in-house large-language-model assistant for support agents. By the firm's own figures, it processed $7.2 billion in total payment volume during the period.\n\nCentral to the announcement is ledger-and-compliance primitives offered as a service, which SoFi frames as a BaaS bet. In the most recent period the company grew active accounts to 31 million.\n\nThe AI push reflects customer demand for a machine-learning model trained on billions of transactions. Operationally, SoFi grew active accounts to 37 million.\n\nThe move deepens SoFi's investment in AI, building on an in-house large-language-model assistant for support agents.\n\nThe move deepens SoFi's investment in BaaS, building on a banking-as-a-service platform for non-bank brands. Management noted the company reduced fraud losses by 45% over the trailing quarter.\n\n\"It is a logical next step, but execution will matter.,\" said Ingrid Sullivan, an industry observer at Sequoia Lane Advisors.\n\nSoFi did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

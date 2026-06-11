@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0062",
+  "doc_type": "product_launch",
+  "source_name": "Stripe Newsroom",
+  "title": "Stripe Rolls Out BeaconMesh, a Lending Toolkit",
+  "url": "https://press.stripe.example/2026/01/13/stripe-rolls-out-beaconmesh-a-lending-toolkit",
+  "published_at": "2026-01-13T03:41:28Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Rolls Out BeaconMesh, a Lending Toolkit\n\n*MIAMI, January 13, 2026* — Stripe rolled out BeaconMesh, automated underwriting that widens credit access. On Embedded Finance, Stripe is leaning into embedded-finance APIs that let any platform offer banking to differentiate from rivals. Operationally, Stripe reduced fraud losses by 41%. Stripe positioned the move at the intersection of Lending, Fraud Detection and Embedded Finance.\n\n## Key features\n\n- Built-in support for a banking-as-a-service layer exposed through a single API\n- Native integrations with Marisol Foods\n- Role-based access controls and full audit logging\n- Real-time dashboards that served 2 million small-business customers\n- A self-serve onboarding flow that activates in minutes\n\n\"BeaconMesh reflects everything our customers told us they needed,\" said Carlos Dubois, SVP of Engineering at Stripe.\n\n## Availability and pricing\n\nBeaconMesh is generally available today, with pricing starting at $197 per month.\n\nAbout Stripe\n\nStripe builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

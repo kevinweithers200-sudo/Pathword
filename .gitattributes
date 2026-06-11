@@ -1,3 +1,10 @@
 * text=auto
 justfile text eol=lf
 *.sh text eol=lf
+# Synthetic mock corpus (scripts/generate_mock_data.py): pin LF on every
+# platform so the bytes Git checks out match what the generator writes and the
+# sha256 values recorded in data/mock/manifest.json. Without this, Windows
+# CRLF normalization would break the manifest-checksum verification (P2.2) and
+# the byte-identical-regeneration guarantee.
+data/mock/*.json text eol=lf
+scripts/generate_mock_data.py text eol=lf

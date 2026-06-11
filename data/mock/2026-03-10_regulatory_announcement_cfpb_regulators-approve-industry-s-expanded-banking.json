@@ -1,0 +1,10 @@
+{
+  "id": "doc-mock-0056",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Consumer Financial Protection Bureau",
+  "title": "Regulators Approve Industry's Expanded Banking Charter",
+  "url": "https://cfpb.gov.example/2026/03/10/regulators-approve-industry-s-expanded-banking",
+  "published_at": "2026-03-10T07:00:07Z",
+  "body_markdown": "# Regulators Approve Industry's Expanded Banking Charter\n\nIssued by the Consumer Financial Protection Bureau. Docket No. 2026-099. Effective March 10, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Fraud Detection. The Office of the Comptroller of the Currency approved the institution's application to expand its banking charter, clearing the way for new deposit products. The Consumer Financial Protection Bureau adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in a transaction-level fraud-detection suite within the regulated perimeter.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Fraud Detection, including graph-based detection of organized fraud rings. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Consumer Financial Protection Bureau.\n\n## 4. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Consumer Financial Protection Bureau. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

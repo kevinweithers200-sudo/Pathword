@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0136",
+  "doc_type": "product_launch",
+  "source_name": "Stripe Newsroom",
+  "title": "Stripe Rolls Out CatalystSuite, a Digital Banking Platform",
+  "url": "https://press.stripe.example/2026/02/22/stripe-rolls-out-catalystsuite-a-digital-banking",
+  "published_at": "2026-02-22T23:15:26Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Rolls Out CatalystSuite, a Digital Banking Platform\n\n*DUBLIN, February 22, 2026* — Stripe introduced CatalystSuite, a fully digital account-opening flow. Central to the announcement is a real-time risk engine that blocks synthetic-identity fraud, which Stripe frames as a Fraud Detection bet. The work builds on infrastructure Stripe has invested in over several years. Stripe positioned the move at the intersection of Digital Banking and Fraud Detection.\n\n## Key features\n\n- Real-time dashboards that served 7 million small-business customers\n- Native integrations with Solstice Hospitality\n- Role-based access controls and full audit logging\n\n\"CatalystSuite reflects everything our customers told us they needed,\" said Devon Castellano, Chief Executive Officer at Stripe.\n\n## Availability and pricing\n\nCatalystSuite is available now to existing customers at no additional cost; broader availability follows in March.\n\nAbout Stripe\n\nStripe builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

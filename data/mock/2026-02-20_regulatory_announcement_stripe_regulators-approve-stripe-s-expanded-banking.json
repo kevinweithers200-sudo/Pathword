@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0144",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Office of the Comptroller of the Currency",
+  "title": "Regulators Approve Stripe's Expanded Banking Charter",
+  "url": "https://occ.gov.example/2026/02/20/regulators-approve-stripe-s-expanded-banking",
+  "published_at": "2026-02-20T18:53:09Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Regulators Approve Stripe's Expanded Banking Charter\n\nIssued by the Office of the Comptroller of the Currency. Docket No. 2026-031. Effective February 20, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to AI. The New York Department of Financial Services approved Stripe's application to expand its banking charter, clearing the way for new deposit products. The Office of the Comptroller of the Currency adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in a machine-learning model trained on billions of transactions, including Stripe.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Partnerships, including a strategic integration partnership. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Office of the Comptroller of the Currency.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Partnerships posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Office of the Comptroller of the Currency. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

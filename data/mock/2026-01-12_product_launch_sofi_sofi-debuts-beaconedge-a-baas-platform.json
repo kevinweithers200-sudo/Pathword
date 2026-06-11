@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0145",
+  "doc_type": "product_launch",
+  "source_name": "SoFi Newsroom",
+  "title": "SoFi Debuts BeaconEdge, a BaaS Platform",
+  "url": "https://press.sofi.example/2026/01/12/sofi-debuts-beaconedge-a-baas-platform",
+  "published_at": "2026-01-12T00:10:52Z",
+  "competitor_name": "SoFi",
+  "body_markdown": "# SoFi Debuts BeaconEdge, a BaaS Platform\n\n*NEW YORK, January 12, 2026* — SoFi today launched BeaconEdge, a banking-as-a-service platform for non-bank brands. On BaaS, SoFi is leaning into BaaS program-management tools for fintech partners to differentiate from rivals. In the most recent period the company cut settlement times by 41%. The initiative touches several of SoFi's priorities, spanning BaaS and Payments.\n\n## Key features\n\n- Sponsor-bank infrastructure with built-in compliance tooling\n- Native integrations with Tideline Logistics\n- Real-time dashboards that grew active accounts to 38 million\n- A self-serve onboarding flow that activates in minutes\n- Role-based access controls and full audit logging\n\n\"BeaconEdge reflects everything our customers told us they needed,\" said Bianca Whitfield, Head of Embedded Finance at SoFi.\n\n## Availability and pricing\n\nBeaconEdge is generally available today, with pricing starting at $249 per month.\n\nAbout SoFi\n\nSoFi builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

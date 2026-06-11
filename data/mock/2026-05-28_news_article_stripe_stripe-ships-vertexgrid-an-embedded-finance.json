@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0013",
+  "doc_type": "news_article",
+  "source_name": "MoneyStack Daily",
+  "title": "Stripe Ships VertexGrid, an Embedded Finance Platform",
+  "url": "https://www.moneystack-daily.example/2026/05/28/stripe-ships-vertexgrid-an-embedded-finance",
+  "published_at": "2026-05-28T03:09:53Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Ships VertexGrid, an Embedded Finance Platform\n\n*By Hannah Whitfield — MoneyStack Daily*\n\nStripe introduced VertexGrid, a banking-as-a-service layer exposed through a single API. Stripe positioned the move at the intersection of Embedded Finance and BaaS.\n\nOn Embedded Finance, Stripe is leaning into embedded-finance APIs that let any platform offer banking to differentiate from rivals.\n\nThe development puts Stripe in closer competition with Adyen, which has pursued ledger-and-compliance primitives offered as a service.\n\nStripe has been expanding its Embedded Finance capabilities, most recently with embedded payment and lending modules for vertical SaaS. Management noted the company served 14 million small-business customers over the trailing quarter. Early adopters such as Granite Peak Outfitters have begun piloting the capability.\n\nOn BaaS, Stripe is leaning into BaaS program-management tools for fintech partners to differentiate from rivals. The work builds on infrastructure Stripe has invested in over several years.\n\n\"It is a logical next step, but execution will matter.,\" said Anders Mensah, a payments strategist at Harborline Research.\n\nStripe did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

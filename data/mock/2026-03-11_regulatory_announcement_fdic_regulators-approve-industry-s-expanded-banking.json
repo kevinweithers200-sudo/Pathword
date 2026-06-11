@@ -1,0 +1,10 @@
+{
+  "id": "doc-mock-0104",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Federal Deposit Insurance Corporation",
+  "title": "Regulators Approve Industry's Expanded Banking Charter",
+  "url": "https://fdic.gov.example/2026/03/11/regulators-approve-industry-s-expanded-banking",
+  "published_at": "2026-03-11T03:32:53Z",
+  "body_markdown": "# Regulators Approve Industry's Expanded Banking Charter\n\nIssued by the Federal Deposit Insurance Corporation. Docket No. 2026-026. Effective March 11, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Digital Banking. The Office of the Comptroller of the Currency approved the institution's application to expand its banking charter, clearing the way for new deposit products. The Federal Deposit Insurance Corporation adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in fee-free early direct-deposit features within the regulated perimeter.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address AI, including an in-house large-language-model assistant for support agents. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Federal Deposit Insurance Corporation.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Lending posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Federal Deposit Insurance Corporation. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

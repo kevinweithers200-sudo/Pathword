@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0138",
+  "doc_type": "product_launch",
+  "source_name": "Block Newsroom",
+  "title": "Block Debuts LumenBridge, a Digital Banking Suite",
+  "url": "https://press.block.example/2025/12/12/block-debuts-lumenbridge-a-digital-banking-suite",
+  "published_at": "2025-12-12T23:31:29Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Block Debuts LumenBridge, a Digital Banking Suite\n\n*SINGAPORE, December 12, 2025* — Block introduced LumenBridge, fee-free early direct-deposit features. The BaaS push reflects customer demand for ledger-and-compliance primitives offered as a service. The initiative touches several of Block's priorities, spanning Digital Banking, Lending and BaaS.\n\n## Key features\n\n- Fee-free early direct-deposit features\n- Built-in support for a banking-as-a-service platform for non-bank brands\n- A self-serve onboarding flow that activates in minutes\n- Role-based access controls and full audit logging\n\n\"LumenBridge reflects everything our customers told us they needed,\" said Marcus Pereira, SVP of Engineering at Block.\n\n## Availability and pricing\n\nLumenBridge is available now to existing customers at no additional cost; broader availability follows in January.\n\nAbout Block\n\nBlock builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

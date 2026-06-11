@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0122",
+  "doc_type": "regulatory_announcement",
+  "source_name": "New York Department of Financial Services",
+  "title": "Regulators Approve Plaid's Expanded Banking Charter",
+  "url": "https://nydfs.gov.example/2026/04/23/regulators-approve-plaid-s-expanded-banking",
+  "published_at": "2026-04-23T16:45:13Z",
+  "competitor_name": "Plaid",
+  "body_markdown": "# Regulators Approve Plaid's Expanded Banking Charter\n\nIssued by the New York Department of Financial Services. Docket No. 2026-059. Effective April 23, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Payments. The New York Department of Financial Services approved Plaid's application to expand its banking charter, clearing the way for new deposit products. The New York Department of Financial Services adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in a unified checkout that spans cards, wallets, and bank transfers, including Plaid.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Regulation, including a strengthened anti-money-laundering program. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the New York Department of Financial Services.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Regulation posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the New York Department of Financial Services. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

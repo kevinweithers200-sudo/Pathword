@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0135",
+  "doc_type": "product_launch",
+  "source_name": "SoFi Newsroom",
+  "title": "SoFi Unveils AtlasRails, an Embedded Finance Platform",
+  "url": "https://press.sofi.example/2026/05/25/sofi-unveils-atlasrails-an-embedded-finance",
+  "published_at": "2026-05-25T05:18:34Z",
+  "competitor_name": "SoFi",
+  "body_markdown": "# SoFi Unveils AtlasRails, an Embedded Finance Platform\n\n*AMSTERDAM, May 25, 2026* — SoFi today launched AtlasRails, a banking-as-a-service layer exposed through a single API. SoFi has been expanding its BaaS capabilities, most recently with a banking-as-a-service platform for non-bank brands. Operationally, SoFi reduced fraud losses by 44%. Taken together, the news bears on Embedded Finance, Fraud Detection and BaaS for SoFi.\n\n## Key features\n\n- Real-time dashboards that increased revenue 19% year over year\n- Role-based access controls and full audit logging\n- Native integrations with Lumora Telecom\n- A banking-as-a-service layer exposed through a single api\n\n\"AtlasRails reflects everything our customers told us they needed,\" said Hugo Strand, Chief Technology Officer at SoFi.\n\n## Availability and pricing\n\nAtlasRails is available now to existing customers at no additional cost; broader availability follows in June.\n\nAbout SoFi\n\nSoFi builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

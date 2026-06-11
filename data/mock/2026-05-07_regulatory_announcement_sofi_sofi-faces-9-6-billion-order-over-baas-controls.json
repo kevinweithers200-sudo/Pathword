@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0119",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Office of the Comptroller of the Currency",
+  "title": "SoFi Faces $9.6 billion Order Over BaaS Controls",
+  "url": "https://occ.gov.example/2026/05/07/sofi-faces-9-6-billion-order-over-baas-controls",
+  "published_at": "2026-05-07T04:20:44Z",
+  "competitor_name": "SoFi",
+  "body_markdown": "# SoFi Faces $9.6 billion Order Over BaaS Controls\n\nIssued by the Office of the Comptroller of the Currency. Docket No. 2026-013. Effective May 7, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to BaaS. The Federal Deposit Insurance Corporation issued a consent order requiring SoFi to strengthen its compliance program and pay a $9.6 billion penalty. The Office of the Comptroller of the Currency adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in ledger-and-compliance primitives offered as a service, including SoFi.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Partnerships, including a co-development agreement. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Office of the Comptroller of the Currency.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their AI posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Office of the Comptroller of the Currency. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

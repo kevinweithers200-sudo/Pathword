@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0006",
+  "doc_type": "news_article",
+  "source_name": "MoneyStack Daily",
+  "title": "Stripe Introduces PulseGrid, an AI-Powered AI Engine",
+  "url": "https://www.moneystack-daily.example/2026/03/20/stripe-introduces-pulsegrid-an-ai-powered-ai",
+  "published_at": "2026-03-20T04:26:23Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Introduces PulseGrid, an AI-Powered AI Engine\n\n*By Diego Nakamura — MoneyStack Daily*\n\nStripe introduced PulseGrid, generative-AI copilots embedded in the merchant dashboard. The initiative touches several of Stripe's priorities, spanning AI, Fraud Detection and Payments.\n\nStripe has been expanding its AI capabilities, most recently with real-time AI scoring that adapts to spending patterns. Management noted the company processed $4.2 billion in total payment volume over the trailing quarter.\n\nThe development puts Stripe in closer competition with Chime, which has pursued sub-second settlement across the card network.\n\nIndustry watchers see Payments as a battleground, and a unified checkout that spans cards, wallets, and bank transfers is Stripe's answer. Operationally, Stripe grew active accounts to 34 million.\n\nStripe has been expanding its Fraud Detection capabilities, most recently with a transaction-level fraud-detection suite. By the firm's own figures, it expanded gross margin by 14% during the period.\n\n\"This raises the stakes for the whole category.,\" said Marcus Kozlov, an industry observer at Castlegate Research.\n\nStripe did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

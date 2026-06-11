@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0007",
+  "doc_type": "news_article",
+  "source_name": "Capital Beat",
+  "title": "Block Partners With Brightside Health to Expand AI",
+  "url": "https://www.capital-beat.example/2026/02/13/block-partners-with-brightside-health-to-expand-ai",
+  "published_at": "2026-02-13T05:02:35Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Block Partners With Brightside Health to Expand AI\n\n*By Devon Pereira — Capital Beat*\n\nBlock is teaming up with Brightside Health to deliver generative-AI copilots embedded in the merchant dashboard. The initiative touches several of Block's priorities, spanning AI and Fraud Detection.\n\nCentral to the announcement is graph-based detection of organized fraud rings, which Block frames as a Fraud Detection bet.\n\nThe development puts Block in closer competition with Adyen, which has pursued a transaction-level fraud-detection suite.\n\nCentral to the announcement is a transaction-level fraud-detection suite, which Block frames as a Fraud Detection bet. By the firm's own figures, it lowered chargeback rates by 28% during the period. The work builds on infrastructure Block has invested in over several years.\n\nThe AI push reflects customer demand for real-time AI scoring that adapts to spending patterns.\n\n\"This raises the stakes for the whole category.,\" said Idris Hoffmann, a payments strategist at Northgate Capital.\n\nBlock did not immediately respond to a request for comment. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

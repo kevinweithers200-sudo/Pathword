@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0150",
+  "doc_type": "product_launch",
+  "source_name": "Adyen Newsroom",
+  "title": "Adyen Debuts LumenVault, a Lending Toolkit",
+  "url": "https://press.adyen.example/2026/03/31/adyen-debuts-lumenvault-a-lending-toolkit",
+  "published_at": "2026-03-31T01:21:10Z",
+  "competitor_name": "Adyen",
+  "body_markdown": "# Adyen Debuts LumenVault, a Lending Toolkit\n\n*SAN FRANCISCO, March 31, 2026* — Adyen began offering LumenVault, automated underwriting that widens credit access. Central to the announcement is a banking-as-a-service layer exposed through a single API, which Adyen frames as a Embedded Finance bet. By the firm's own figures, it processed $326 million in total payment volume during the period. The initiative touches several of Adyen's priorities, spanning Lending, Embedded Finance and Fraud Detection.\n\n## Key features\n\n- Native integrations with Hearthstone Bancorp\n- A working-capital lending product underwritten in seconds\n- Role-based access controls and full audit logging\n- Built-in support for a real-time risk engine that blocks synthetic-identity fraud\n- A self-serve onboarding flow that activates in minutes\n\n\"LumenVault reflects everything our customers told us they needed,\" said Hannah Whitfield, Chief Executive Officer at Adyen.\n\n## Availability and pricing\n\nLumenVault is generally available today, with pricing starting at $107 per month.\n\nAbout Adyen\n\nAdyen builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

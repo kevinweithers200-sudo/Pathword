@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0109",
+  "doc_type": "product_launch",
+  "source_name": "Nubank Newsroom",
+  "title": "Nubank Rolls Out HelixEngine, a BaaS Toolkit",
+  "url": "https://press.nubank.example/2026/03/03/nubank-rolls-out-helixengine-a-baas-toolkit",
+  "published_at": "2026-03-03T06:29:30Z",
+  "competitor_name": "Nubank",
+  "body_markdown": "# Nubank Rolls Out HelixEngine, a BaaS Toolkit\n\n*NEW YORK, March 3, 2026* — Nubank introduced HelixEngine, a banking-as-a-service platform for non-bank brands. The move deepens Nubank's investment in BaaS, building on ledger-and-compliance primitives offered as a service. Operationally, Nubank reduced fraud losses by 28%. Early adopters such as Granite Peak Outfitters have begun piloting the capability. Nubank positioned the move at the intersection of BaaS.\n\n## Key features\n\n- A self-serve onboarding flow that activates in minutes\n- A banking-as-a-service platform for non-bank brands\n- Built-in support for ledger-and-compliance primitives offered as a service\n\n\"HelixEngine reflects everything our customers told us they needed,\" said Sofia Nakamura, Chief Operating Officer at Nubank.\n\n## Availability and pricing\n\nHelixEngine enters general availability across São Paulo and other regions next quarter, with usage-based pricing.\n\nAbout Nubank\n\nNubank builds financial infrastructure. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

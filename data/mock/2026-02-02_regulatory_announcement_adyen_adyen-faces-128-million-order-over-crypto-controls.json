@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-0132",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Federal Reserve",
+  "title": "Adyen Faces $128 million Order Over Crypto Controls",
+  "url": "https://federal-reserve.gov.example/2026/02/02/adyen-faces-128-million-order-over-crypto-controls",
+  "published_at": "2026-02-02T22:07:30Z",
+  "competitor_name": "Adyen",
+  "body_markdown": "# Adyen Faces $128 million Order Over Crypto Controls\n\nIssued by the Federal Reserve. Docket No. 2026-093. Effective February 2, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Crypto. The Consumer Financial Protection Bureau issued a consent order requiring Adyen to strengthen its compliance program and pay a $128 million penalty. The Federal Reserve adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in on-chain payment acceptance for select merchants, including Adyen.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Partnerships, including a strategic integration partnership. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Federal Reserve.\n\n## 4. Reporting and Recordkeeping\n\nCovered institutions shall file reports describing their Partnerships posture no less than annually and retain supporting records for five years.\n\n## 5. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Federal Reserve. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}

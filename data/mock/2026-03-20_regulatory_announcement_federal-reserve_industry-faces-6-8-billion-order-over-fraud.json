@@ -1,0 +1,10 @@
+{
+  "id": "doc-mock-0051",
+  "doc_type": "regulatory_announcement",
+  "source_name": "Federal Reserve",
+  "title": "Industry Faces $6.8 billion Order Over Fraud Detection Controls",
+  "url": "https://federal-reserve.gov.example/2026/03/20/industry-faces-6-8-billion-order-over-fraud",
+  "published_at": "2026-03-20T23:00:15Z",
+  "body_markdown": "# Industry Faces $6.8 billion Order Over Fraud Detection Controls\n\nIssued by the Federal Reserve. Docket No. 2026-019. Effective March 20, 2026.\n\n## 1. Purpose and Scope\n\nThis action sets forth the requirements applicable to covered institutions with respect to Fraud Detection. The Federal Reserve issued a consent order requiring the institution to strengthen its compliance program and pay a $6.8 billion penalty. The Federal Reserve adopts these provisions under its supervisory authority.\n\n## 2. Definitions\n\nFor purposes of this issuance, 'covered institution' means any entity engaged in behavioral-biometrics signals that flag account takeover within the regulated perimeter.\n\n## 3. Requirements\n\n3.1. Each covered institution shall maintain controls reasonably designed to address Fraud Detection, including a real-time risk engine that blocks synthetic-identity fraud. Institutions shall document these controls and make them available upon examination.\n\n3.2. Where a deficiency is identified, the covered institution shall remediate within a reasonable period and notify the Federal Reserve.\n\n## 4. Effective Date\n\nThis action takes effect ninety (90) days after publication. Questions may be directed to the Federal Reserve. This is synthetic demonstration content.\n",
+  "is_synthetic": true
+}
