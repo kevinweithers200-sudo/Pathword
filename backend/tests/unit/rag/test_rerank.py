@@ -9,13 +9,17 @@ Covers the rerank stage's behavioral contract with a deterministic fake provider
 2. **Fallback on failure** — a ``StructuredOutputError`` (and an
    ``LLMTerminalError``) on the rerank node degrades to the RRF top_n with NO
    scores and NO raise; a ``LLMRetryableError`` PROPAGATES (the caller owns retry).
-3. **Index robustness** — out-of-range / duplicate / missing indices never crash;
+3. **Timeout fallback (§6.3.3)** — a rerank call that blocks past the ~8s budget
+   (``RERANK_TIMEOUT_S``, monkeypatched tiny + a ``delays`` node) is HARD-bounded
+   by ``asyncio.timeout`` and degrades to the RRF top_n with null scores, no raise.
+4. **Index robustness** — out-of-range / duplicate / missing indices never crash;
    an omitted candidate defaults to grade 0.
-4. **24-in / 8-out** — feeding the full 24 fused candidates yields exactly 8.
+5. **24-in / 8-out** — feeding the full 24 fused candidates yields exactly 8.
 
 Plus: the ``RERANK_ENABLED=false`` pass-through cut, the 0–1 score normalization,
-the rrf_score tie-break, the schema's strict-mode / range constraints, and that
-the call is recorded with ``node='rerank'``.
+the rrf_score tie-break, the schema's strict-mode / range constraints, that the
+call is recorded with ``node='rerank'``, and that rerank passes the gpt-5-family
+latency lever ``reasoning_effort`` (``"minimal"``) to the provider (P3.6).
 """
 
 from __future__ import annotations
@@ -201,6 +205,29 @@ async def test_rerank_propagates_retryable_error() -> None:
         await rerank_candidates(fake, candidates, query="q", ctx=CTX, top_n=2)
 
 
+async def test_rerank_times_out_and_falls_back_to_rrf(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rerank call that overruns the ~8s budget (§6.3.3) → RRF top_n, null scores, no raise.
+
+    The fake's ``delays`` makes the ``search::rerank`` node block longer than a
+    monkeypatched-tiny ``RERANK_TIMEOUT_S``, so the ``asyncio.timeout`` wrapping the
+    call fires and the stage degrades to the original fused order — proving rerank is
+    HARD-bounded and never exceeds the budget even if the model hangs.
+    """
+    candidates = [_candidate(text=f"chunk {i}", rrf_score=1.0 - i * 0.1) for i in range(5)]
+    # Provide a valid ranking fixture too, so ONLY the timeout (not a missing
+    # fixture / failure) could cause the fallback — the delay must outlast the budget.
+    fake = _fake_with_ranking({0: 0, 1: 3, 2: 1, 3: 2, 4: 0}, delays={RERANK_KEY: 0.2})
+    # Shrink the wall-clock bound far below the node's 0.2s delay.
+    monkeypatch.setattr(rerank_mod, "RERANK_TIMEOUT_S", 0.01)
+
+    scored = await rerank_candidates_with_scores(fake, candidates, query="q", ctx=CTX, top_n=3)
+
+    # Fell back to the RRF head slice (NOT the grades, which would lead with chunk 1).
+    assert [item.candidate.text for item in scored] == ["chunk 0", "chunk 1", "chunk 2"]
+    assert all(item.relevance is None for item in scored)
+    assert all(item.relevance_grade is None for item in scored)
+
+
 # ---------------------------------------------------------------------------
 # 3. Index robustness — out-of-range / duplicate / missing.
 # ---------------------------------------------------------------------------
@@ -343,6 +370,26 @@ async def test_rerank_passes_explicit_max_tokens() -> None:
 
     assert fake.max_tokens_seen[RERANK_KEY] is not None
     assert fake.max_tokens_seen[RERANK_KEY] == rerank_mod.RERANK_MAX_TOKENS
+
+
+async def test_rerank_passes_reasoning_effort() -> None:
+    """The rerank call passes ``reasoning_effort`` — the gpt-5 latency lever (P3.6).
+
+    rerank is a judgment task, so it runs at a minimal reasoning budget
+    (:data:`RERANK_REASONING_EFFORT` = ``"minimal"``) to keep the always-on
+    research_agent rerank inside the NFR-3 chat budget (≤20s p95) AND under the 8s
+    timeout bound. The fake captures the argument so we can assert the seam threads
+    it to the provider; the value is asserted against the module constant so it
+    tracks a re-tune of the lever.
+    """
+    candidates = [_candidate(text=f"chunk {i}", rrf_score=1.0 - i * 0.1) for i in range(3)]
+    fake = _fake_with_ranking({0: 1, 1: 3, 2: 2})
+
+    await rerank_candidates(fake, candidates, query="q", ctx=CTX, top_n=8)
+
+    # The seam threads the configured latency lever through to the provider.
+    assert fake.reasoning_effort_seen[RERANK_KEY] == rerank_mod.RERANK_REASONING_EFFORT
+    assert rerank_mod.RERANK_REASONING_EFFORT == "minimal"
 
 
 # ---------------------------------------------------------------------------

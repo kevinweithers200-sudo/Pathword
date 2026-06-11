@@ -302,11 +302,17 @@ class LLMProvider(ABC):
         prompt: str,
         ctx: LLMCallContext,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> str:
         """Return a free-text completion for ``prompt`` under ``system``.
 
         ``max_tokens`` caps the response length (mapped to the provider's
         equivalent — e.g. ``max_completion_tokens`` for OpenAI reasoning models).
+        ``reasoning_effort`` (``minimal`` / ``low`` / ``medium`` / ``high``) is the
+        gpt-5-family reasoning-budget knob and the dominant latency lever for those
+        models — a judgment task can run ``low`` to cut wall-clock time; left
+        ``None`` the provider sends the model default. Providers that do not model
+        a reasoning budget ignore it.
         May raise :class:`LLMRetryableError` / :class:`LLMTerminalError` per the
         class error contract.
         """
@@ -322,9 +328,14 @@ class LLMProvider(ABC):
         schema: type[BaseModelT],
         ctx: LLMCallContext,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> BaseModelT:
         """Return a validated instance of ``schema`` (strict structured output).
 
+        ``reasoning_effort`` (``minimal`` / ``low`` / ``medium`` / ``high``) is the
+        gpt-5-family reasoning-budget knob and the dominant latency lever for those
+        models (see :meth:`complete`); left ``None`` the provider sends the model
+        default.
         Raises :class:`StructuredOutputError` on refusal, parse failure, or a
         truncated / content-filtered response. May also raise
         :class:`LLMRetryableError` / :class:`LLMTerminalError` per the class

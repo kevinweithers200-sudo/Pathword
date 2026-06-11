@@ -30,16 +30,21 @@ fast). No raw ``openai`` exception ever escapes this layer.
 Note on the reasoning-model family the registry currently points to: those
 models use ``max_completion_tokens`` (not ``max_tokens``) and only accept the
 default sampling temperature, so this provider does not set ``temperature`` and
-maps a caller's ``max_tokens`` argument onto ``max_completion_tokens``.
+maps a caller's ``max_tokens`` argument onto ``max_completion_tokens``. They also
+accept a ``reasoning_effort`` (``minimal`` / ``low`` / ``medium`` / ``high``)
+that sizes the hidden reasoning budget and is the dominant latency lever for the
+gpt-5 family; this provider forwards a caller's ``reasoning_effort`` to the
+``chat.completions`` call ONLY when set (a ``None`` leaves the param off so the
+model default applies and non-reasoning models are unaffected).
 """
 
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import openai
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Omit, omit
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
@@ -63,9 +68,25 @@ from app.llm.provider import (
 )
 
 if TYPE_CHECKING:
-    from openai.types import CompletionUsage
+    from openai.types import CompletionUsage, ReasoningEffort
 
 _logger = get_logger(__name__)
+
+
+def _reasoning_effort_arg(reasoning_effort: str | None) -> ReasoningEffort | Omit:
+    """Map a caller's ``reasoning_effort`` to the SDK's ``reasoning_effort`` arg.
+
+    A ``None`` (or empty) becomes ``openai.omit`` — the SDK's "unset" sentinel,
+    which drops the param from the request body so the model default applies and
+    non-reasoning models are unaffected. A set value (``minimal`` / ``low`` /
+    ``medium`` / ``high`` for the gpt-5 family) is forwarded as-is; the provider
+    ABC types it loosely as ``str`` so the cast pins it to the SDK literal without
+    importing the literal type at runtime.
+    """
+    if not reasoning_effort:
+        return omit
+    return cast("ReasoningEffort", reasoning_effort)
+
 
 # A sane default per-request timeout. P2.6's graph_utils owns retry/backoff, so
 # the SDK does no retrying of its own (``max_retries=0``); this caps a single
@@ -226,6 +247,7 @@ class OpenAIProvider(LLMProvider):
         prompt: str,
         ctx: LLMCallContext,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> str:
         model = resolve_model(role)
         started = time.perf_counter()
@@ -237,6 +259,11 @@ class OpenAIProvider(LLMProvider):
                     {"role": "user", "content": prompt},
                 ],
                 max_completion_tokens=max_tokens,
+                # Forward the reasoning budget ONLY when the caller set it: a None
+                # maps to ``openai.omit`` so the param is left out of the request
+                # body (model default) and non-reasoning models are unaffected. The
+                # gpt-5 family accepts minimal/low/medium/high.
+                reasoning_effort=_reasoning_effort_arg(reasoning_effort),
             )
         except openai.OpenAIError as e:
             raise _translate_openai_error(e) from e
@@ -282,6 +309,7 @@ class OpenAIProvider(LLMProvider):
         schema: type[BaseModelT],
         ctx: LLMCallContext,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> BaseModelT:
         model = resolve_model(role)
         started = time.perf_counter()
@@ -294,6 +322,12 @@ class OpenAIProvider(LLMProvider):
                 ],
                 response_format=schema,
                 max_completion_tokens=max_tokens,
+                # Forward the reasoning budget ONLY when set (see ``complete``):
+                # rerank passes "minimal" to cut gpt-5-mini latency for the NFR-3
+                # chat budget. ``openai.omit`` for a None leaves the param out of the
+                # request body (model default), so non-reasoning models are
+                # unaffected — the SDK's own "unset" sentinel, not an empty value.
+                reasoning_effort=_reasoning_effort_arg(reasoning_effort),
             )
         except openai.LengthFinishReasonError as e:
             # The model truncated before completing the JSON — .parse() raises

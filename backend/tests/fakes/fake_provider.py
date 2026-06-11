@@ -25,6 +25,11 @@ Behavior
   :class:`InMemoryLLMCallRecorder` to assert on recorded rows). Token counts are
   deterministic word-count estimates and cost is computed from the same price
   table as production, so recorded rows are realistic.
+- The ``max_tokens`` and ``reasoning_effort`` arguments of each call are captured
+  per ``(agent, node)`` in :attr:`max_tokens_seen` / :attr:`reasoning_effort_seen`
+  (accepted and otherwise ignored — the fake does no real generation), so a test
+  can assert a caller passed an explicit token budget / the gpt-5-family latency
+  lever (e.g. rerank's ``reasoning_effort="minimal"``, §6.3.3 / P3.6).
 """
 
 from __future__ import annotations
@@ -132,6 +137,10 @@ class FakeLLMProvider(LLMProvider):
         # ingestion graph passes an explicit token budget (CRITICAL 2) — None
         # would mean the call left the budget unset (truncation risk on gpt-5).
         self.max_tokens_seen: dict[tuple[str, str], int | None] = {}
+        # Likewise the ``reasoning_effort`` argument the LAST call for that node
+        # received (None when unset). Lets a test assert rerank passes the
+        # gpt-5-family latency lever (reasoning_effort="minimal", §6.3.3 / P3.6).
+        self.reasoning_effort_seen: dict[tuple[str, str], str | None] = {}
         self._completions: dict[str, object] = (
             dict(completions) if completions is not None else _load_fixture(_COMPLETIONS_FILE)
         )
@@ -206,8 +215,10 @@ class FakeLLMProvider(LLMProvider):
         prompt: str,
         ctx: LLMCallContext,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> str:
         self.max_tokens_seen[ctx.agent, ctx.node] = max_tokens
+        self.reasoning_effort_seen[ctx.agent, ctx.node] = reasoning_effort
         self._raise_injected(ctx, "complete")
         if self._should_fail(ctx):
             raise RuntimeError(
@@ -239,8 +250,10 @@ class FakeLLMProvider(LLMProvider):
         schema: type[BaseModelT],
         ctx: LLMCallContext,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> BaseModelT:
         self.max_tokens_seen[ctx.agent, ctx.node] = max_tokens
+        self.reasoning_effort_seen[ctx.agent, ctx.node] = reasoning_effort
         self._raise_injected(ctx, "complete_structured")
         if self._should_fail(ctx):
             raise StructuredOutputError(

@@ -20,20 +20,30 @@ each text is truncated to a per-candidate budget so all 24 fit gpt-5-mini's
 context comfortably (§6.3.3 tradeoff: ~24 × 550 tokens ≈ 13k in).
 
 **Fallback (rerank is an enhancement, never availability-critical — §6.3.3).**
-A rerank failure MUST NOT break search/chat. If the model raises a
+A rerank failure MUST NOT break search/chat. If the call **exceeds its ~8s budget**
+(:data:`RERANK_TIMEOUT_S`, §6.3.3), or the model raises a
 :class:`StructuredOutputError` or :class:`LLMTerminalError` (refusal / parse /
 truncation / permanent provider fault), or returns nothing usable, this module
 logs a warning and falls back to the **RRF top_n** — the original fused order cut
-to ``top_n``, with no rerank scores. Index robustness: returned indices that are
-out of range are ignored, duplicates keep their first grade, and any candidate
-the model omits defaults to relevance 0 (so a partial response still ranks every
-input). The final order is (relevance desc, then the original ``rrf_score`` desc)
-so ties fall back to the fusion order.
+to ``top_n``, with no rerank scores. The timeout is a hard wall-clock bound
+(``asyncio.timeout``) so the always-on research_agent rerank node can never blow
+the NFR-3 chat budget (≤20s p95), even if the model hangs. Index robustness:
+returned indices that are out of range are ignored, duplicates keep their first
+grade, and any candidate the model omits defaults to relevance 0 (so a partial
+response still ranks every input). The final order is (relevance desc, then the
+original ``rrf_score`` desc) so ties fall back to the fusion order.
+
+Latency: the call passes ``reasoning_effort="minimal"``
+(:data:`RERANK_REASONING_EFFORT`) — the gpt-5-family's dominant latency lever —
+because grading candidates 0–3 is a judgment task, not deep reasoning; this keeps
+the always-on rerank well inside the §6.3.3 / NFR-3 budget (P3.6) *and* under the
+8s :data:`RERANK_TIMEOUT_S` bound so it does not perpetually fall back to RRF.
 
 Retryable faults (:class:`LLMRetryableError`) are **not** swallowed here: the
 caller (the search router / the P2.6 graph) owns retry/backoff and the HTTP
-error mapping, exactly as for the embedding call. Only terminal/structured
-failures — where a retry would not help — degrade to the RRF cut.
+error mapping, exactly as for the embedding call. Only a timeout or a
+terminal/structured failure — where a retry would not help — degrades to the RRF
+cut.
 
 This module imports no vendor SDK and no model-name literal: the model is
 selected solely through :data:`~app.llm.models.ModelRole.RERANK`, which the
@@ -42,6 +52,7 @@ registry maps to gpt-5-mini (§3.7).
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -78,6 +89,32 @@ PER_CANDIDATE_CHARS = 480
 #: too small and ``.parse()`` raises ``LengthFinishReasonError`` (surfaced as a
 #: :class:`StructuredOutputError`, which here falls back to the RRF cut).
 RERANK_MAX_TOKENS = 4000
+
+#: Wall-clock budget (seconds) for the single rerank LLM call, per §6.3.3 ("rerank
+#: timeout (8s) ... falls back to the RRF top 8"). The call is wrapped in
+#: ``asyncio.timeout(RERANK_TIMEOUT_S)`` so rerank is HARD-bounded at ~8s and the
+#: always-on research_agent rerank node can never blow the NFR-3 chat budget
+#: (≤20s p95) even if the model hangs. On expiry the stage degrades to the RRF cut
+#: (rerank is an enhancement, never availability-critical). Module-level (not a
+#: settings value) because §6.3.3 pins the figure and a test monkeypatches it to a
+#: tiny value to exercise the timeout→RRF fallback deterministically (cf. the
+#: worker's ``SOFT_DOC_BUDGET_SECONDS``).
+RERANK_TIMEOUT_S = 8.0
+
+#: ``reasoning_effort`` passed to the gpt-5-mini rerank call — the gpt-5-family's
+#: dominant latency lever (§6.3.3 / P3.6). Reranking is a closed-vocabulary
+#: *judgment* task (grade each candidate 0–3 against the query), not multi-step
+#: reasoning, so the minimal tier fits. **"minimal" is chosen over "low" on live
+#: evidence:** on the real 24-candidate listwise prompt (~13.9k chars), measured
+#: gpt-5-mini wall-clock is ~17–18s at the model default, ~12s at ``"low"``, and
+#: ~5–6s at ``"minimal"``. ``"low"`` (~12s) would exceed :data:`RERANK_TIMEOUT_S`
+#: (8s) and trip the timeout→RRF fallback on EVERY query — so rerank would never
+#: actually apply. ``"minimal"`` lands safely under the bound, so rerank both
+#: succeeds and stays well inside the NFR-3 chat budget (≤20s p95). It is not
+#: degenerate: on that prompt it still grades all 24 with a discriminating spread
+#: (a sensible mix of 0/1/2/3, not all-equal), which is what the (relevance desc,
+#: rrf_score desc) ordering and the §6.5.3 refusal policy need.
+RERANK_REASONING_EFFORT = "minimal"
 
 #: Highest relevance grade on the §6.3.3 rubric (3 = directly answers). Used to
 #: normalize the integer grade to a 0–1 float for ``scores.rerank`` (§7.4.4).
@@ -296,13 +333,18 @@ async def rerank_candidates_with_scores(
        is already ≤ ``top_n`` so the grades are produced for the refusal policy.)
     2. **Rerank** — builds the §6.3.3 listwise prompt (query + the 0-indexed,
        per-candidate-truncated candidates) and calls
-       :meth:`LLMProvider.complete_structured` with :data:`ModelRole.RERANK` and
-       the :class:`RerankResult` schema, then maps grades back by index and sorts
-       by (relevance desc, ``rrf_score`` desc), keeping ``top_n``.
-    3. **Fallback** — on :class:`StructuredOutputError` / :class:`LLMTerminalError`
-       (refusal / parse / truncation / permanent fault), logs a warning and returns
-       the RRF top_n (no scores). A :class:`LLMRetryableError` is **propagated** so
-       the caller's retry/error mapping owns it (rerank does not retry).
+       :meth:`LLMProvider.complete_structured` with :data:`ModelRole.RERANK`, the
+       :class:`RerankResult` schema, and ``reasoning_effort="minimal"``
+       (:data:`RERANK_REASONING_EFFORT`, the latency lever), under a
+       :data:`RERANK_TIMEOUT_S` (~8s) ``asyncio.timeout`` wall-clock bound; then
+       maps grades back by index and sorts by (relevance desc, ``rrf_score`` desc),
+       keeping ``top_n``.
+    3. **Fallback** — on **timeout** (:data:`RERANK_TIMEOUT_S` exceeded, §6.3.3) or
+       on :class:`StructuredOutputError` / :class:`LLMTerminalError` (refusal /
+       parse / truncation / permanent fault), logs ``rerank.fallback_rrf`` and
+       returns the RRF top_n (no scores). A :class:`LLMRetryableError` that is not a
+       timeout is **propagated** so the caller's retry/error mapping owns it (rerank
+       does not retry).
 
     The call is attributed in ``llm_calls`` via ``ctx`` (``agent`` =
     ``'search'`` / ``'research_agent'``, ``node='rerank'``).
@@ -312,14 +354,36 @@ async def rerank_candidates_with_scores(
 
     prompt = _build_prompt(query, candidates)
     try:
-        result = await provider.complete_structured(
-            role=ModelRole.RERANK,
-            system=RERANK_SYSTEM,
-            prompt=prompt,
-            schema=RerankResult,
-            ctx=ctx,
-            max_tokens=RERANK_MAX_TOKENS,
+        # Hard ~8s wall-clock bound (§6.3.3): rerank is always-on for the
+        # research_agent, so a hung call must never blow the NFR-3 chat budget
+        # (≤20s p95) — on expiry asyncio.timeout cancels the call and raises
+        # TimeoutError, which (below) degrades to the RRF cut. reasoning_effort
+        # "minimal" is the gpt-5-mini latency lever for this judgment task (it
+        # keeps the call ~5–6s, comfortably under this bound — see the constant).
+        async with asyncio.timeout(RERANK_TIMEOUT_S):
+            result = await provider.complete_structured(
+                role=ModelRole.RERANK,
+                system=RERANK_SYSTEM,
+                prompt=prompt,
+                schema=RerankResult,
+                ctx=ctx,
+                max_tokens=RERANK_MAX_TOKENS,
+                reasoning_effort=RERANK_REASONING_EFFORT,
+            )
+    except TimeoutError:
+        # Rerank exceeded its ~8s budget (§6.3.3). Reranking is an enhancement,
+        # never availability-critical: bound the latency and fall back to the RRF
+        # cut rather than stalling search/chat. Distinct from the retryable-error
+        # path below — a timeout is the bound, not a transient fault to retry.
+        await logger.awarning(
+            "rerank.fallback_rrf",
+            agent=ctx.agent,
+            node=ctx.node,
+            n_candidates=len(candidates),
+            reason="timeout",
+            timeout_s=RERANK_TIMEOUT_S,
         )
+        return _rrf_fallback(candidates, top_n=top_n)
     except (StructuredOutputError, LLMTerminalError) as exc:
         # Rerank is an enhancement, never availability-critical (§6.3.3): a
         # refusal / parse / truncation / permanent fault degrades to the RRF cut
@@ -330,6 +394,7 @@ async def rerank_candidates_with_scores(
             agent=ctx.agent,
             node=ctx.node,
             n_candidates=len(candidates),
+            reason="error",
             error=type(exc).__name__,
             detail=str(exc),
         )
@@ -381,6 +446,8 @@ __all__ = [
     "RERANK_TOP_N",
     "PER_CANDIDATE_CHARS",
     "RERANK_MAX_TOKENS",
+    "RERANK_TIMEOUT_S",
+    "RERANK_REASONING_EFFORT",
     "RERANK_SYSTEM",
     "RerankScore",
     "RerankResult",
