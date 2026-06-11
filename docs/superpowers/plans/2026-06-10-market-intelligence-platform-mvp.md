@@ -4407,6 +4407,17 @@ Two further reads the Phase-5 pages need that the Phase-4 surface lacked:
 - Schemas added: `TopicResponse`, `TrendEvidenceItem`, `TrendDetail`, plus
   `velocitySeries` on `TrendResponse`. Tests: `tests/integration/test_topics_trends_endpoints.py`.
 
+#### Plan amendment (P5.0d — CORS middleware; reconciled 2026-06-11)
+
+§8.6 specifies the browser SPA calls the API **directly** (cross-origin: the frontend
+on `:3000`/`:3100` → API on `:8000`), which the browser blocks unless the API returns
+`Access-Control-*` headers — but no CORS middleware existed (Phases 1–4 were backend-only;
+the browser flow was first exercised in P5.12). Without it, login and every authed fetch
+fail silently in the browser. Reconciled by adding `CORSMiddleware` in `app/main.py`
+(`allow_origins` from the new `CORS_ALLOW_ORIGINS` setting — defaults to localhost/127.0.0.1
+on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
+`allow_methods/headers=["*"]`). Test: `tests/integration/test_cors.py` (preflight + actual).
+
 #### End-of-phase demo script
 
 1. Full walkthrough as `exec@pathword.local`: briefing → drill into a cited document → competitor timeline → acknowledge an alert.

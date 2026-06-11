@@ -7,6 +7,7 @@ import structlog
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.db import dispose_engine, get_sessionmaker, init_engine
@@ -106,6 +107,20 @@ def create_app() -> FastAPI:
         openapi_url="/api/v1/openapi.json",
         redoc_url=None,
         lifespan=lifespan,
+    )
+
+    # CORS (§8.6): the browser SPA calls the API directly cross-origin, so the
+    # API must echo Access-Control-* for the configured frontend origins. Bearer
+    # tokens ride the Authorization header; allow_credentials=True keeps the door
+    # open for the Phase-6 HttpOnly refresh-cookie flow (requires explicit origins,
+    # never "*").
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["*"],
     )
 
     register_exception_handlers(application)

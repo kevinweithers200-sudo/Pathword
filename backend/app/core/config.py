@@ -57,6 +57,18 @@ class Settings(BaseSettings):
     # worker container sets ``MOCK_DATA_DIR=/data/mock`` because the corpus is
     # bind-mounted there rather than copied into the image (§3.5, P2.7).
     mock_data_dir: str = str(_REPO_ROOT_MOCK_DIR)
+    # Browser origins allowed to call the API directly (§8.6: the SPA calls the
+    # backend cross-origin, so CORS is REQUIRED). Comma-separated; defaults cover
+    # the compose frontend (:3000) and the Playwright e2e server (:3100), both
+    # localhost + 127.0.0.1. Override via CORS_ALLOW_ORIGINS for other deployments.
+    cors_allow_origins: str = (
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://127.0.0.1:3100"
+    )
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """The parsed, de-blanked list of allowed CORS origins."""
+        return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
 
 
 @lru_cache
