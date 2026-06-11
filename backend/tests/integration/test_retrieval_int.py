@@ -20,9 +20,12 @@ The two complementary arms are proven independently against KNOWN corpus anchors
   corpus's regulator-approval language). Any hit is therefore *purely* vector-carried;
   we assert a ``regulatory_announcement`` charter-approval document surfaces in the
   fused top-10.
-- **filtered** — a ``doc_type='regulatory_announcement'`` filter; we assert every
-  fused result is that doc_type (the pre-filter is applied inside ``filtered_docs``,
-  so both arms rank only within the slice).
+- **filtered** — a single-value ``doc_types=('regulatory_announcement',)`` filter; we
+  assert every fused result is that doc_type (the pre-filter is applied inside
+  ``filtered_docs``, so both arms rank only within the slice).
+- **multi-value filtered** — a two-value ``doc_types=('regulatory_announcement',
+  'earnings_call')`` filter (the §6.3.4 array shape); we assert every fused result is
+  one of those two types, proving the ``= ANY(...)`` array guard ORs the values.
 
 All marked ``@pytest.mark.integration`` (needs the live ``pathword`` DB + a real
 embedding call). They skip cleanly if the DB is unreachable or no API key is set.
@@ -57,6 +60,7 @@ KEYWORD_DOC_TITLE = "Stripe Ships NimbusPilot, a Partnerships Toolkit"
 
 PARAPHRASE_QUERY = "central bank regulator greenlights deposit-taking license expansion"
 REGULATORY_DOC_TYPE = "regulatory_announcement"
+EARNINGS_DOC_TYPE = "earnings_call"
 
 # A real LLM call context — these embedding calls are attributed to the search path.
 _CTX = LLMCallContext(trace_id=str(uuid.uuid4()), agent="search", node="retrieve")
@@ -227,8 +231,9 @@ async def test_paraphrase_only_match_surfaces_via_vector_arm(
 async def test_doc_type_filter_constrains_all_results(
     live_session: AsyncSession, real_provider: LLMProvider
 ) -> None:
-    """A ``doc_type`` filter forces EVERY fused result to that doc_type (pre-filter in
-    ``filtered_docs`` applies to both arms)."""
+    """A single-value ``doc_types`` filter forces EVERY fused result to that doc_type
+    (pre-filter in ``filtered_docs`` applies to both arms). This is also the shape
+    P3.3's /search produces when it wraps a singular ``docType`` in a 1-tuple."""
     # A query that would otherwise pull product_launch / press_release docs; the
     # filter must override that and return only regulatory announcements.
     query = "expanded banking charter approval and deposit products"
@@ -237,13 +242,38 @@ async def test_doc_type_filter_constrains_all_results(
         live_session,
         query_text=query,
         query_embedding=embedding,
-        filters=RetrievalFilters(doc_type=REGULATORY_DOC_TYPE),
+        filters=RetrievalFilters(doc_types=(REGULATORY_DOC_TYPE,)),
     )
 
     assert results, "filtered hybrid_search returned no candidates"
     assert all(c.doc_type == REGULATORY_DOC_TYPE for c in results), (
         f"filter leaked other doc_types: {sorted({c.doc_type for c in results})}"
     )
+
+
+async def test_multi_value_doc_types_filter_ors_the_values(
+    live_session: AsyncSession, real_provider: LLMProvider
+) -> None:
+    """A multi-value ``doc_types`` filter (the §6.3.4 array shape) admits EVERY listed
+    type and nothing else — proving the ``= ANY(...)`` array guard ORs the values.
+
+    Both ``regulatory_announcement`` and ``earnings_call`` exist in the live corpus;
+    a query slanted toward regulatory/earnings language should surface a mix, and
+    every fused result must be one of the two requested types.
+    """
+    query = "expanded banking charter approval, deposit products, quarterly revenue guidance"
+    embedding = await _embed_query(real_provider, query)
+    allowed = (REGULATORY_DOC_TYPE, EARNINGS_DOC_TYPE)
+    results = await hybrid_search(
+        live_session,
+        query_text=query,
+        query_embedding=embedding,
+        filters=RetrievalFilters(doc_types=allowed),
+    )
+
+    assert results, "multi-value filtered hybrid_search returned no candidates"
+    leaked = sorted({c.doc_type for c in results} - set(allowed))
+    assert not leaked, f"ANY() doc_types filter leaked disallowed types: {leaked}"
 
 
 async def test_unmatchable_filter_returns_empty(
@@ -256,8 +286,8 @@ async def test_unmatchable_filter_returns_empty(
         live_session,
         query_text=KEYWORD_QUERY,
         query_embedding=embedding,
-        # A random competitor_id present in no document.
-        filters=RetrievalFilters(competitor_id=uuid.uuid4()),
+        # A random competitor_id present in no document (single-element array).
+        filters=RetrievalFilters(competitor_ids=(uuid.uuid4(),)),
     )
     assert results == []
 

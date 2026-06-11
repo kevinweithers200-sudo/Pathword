@@ -14,10 +14,11 @@ Section 5 (Database Design) §5.5 and the retrieval configuration owned by Secti
   :data:`FUSED_K`. RRF consumes only *ranks* (not the incomparable cosine /
   ``ts_rank_cd`` scales), so it needs no per-corpus calibration (§6.3.1 decision).
 
-Structured metadata filters (``doc_type``, ``competitor_id``, topic, ``published_at``
-range) are **pre-filters** applied inside the shared ``filtered_docs`` CTE — both arms
-rank only within the filtered slice, so a narrow filter never starves the candidate
-pool (§6.3.1). Every piece of user input — including the query text, which flows
+Structured metadata filters (multi-value ``doc_types``, ``competitor_ids``,
+``topic_ids`` matched with ``= ANY(...)``, plus the scalar ``published_at`` range)
+are **pre-filters** applied inside the shared ``filtered_docs`` CTE — both arms rank
+only within the filtered slice, so a narrow filter never starves the candidate pool
+(§6.3.1). Every piece of user input — including the query text, which flows
 through ``websearch_to_tsquery(:qtext)`` — is bound as a parameter and never
 string-interpolated; the query vector is bound and cast to ``vector(1536)``.
 
@@ -75,15 +76,31 @@ EF_SEARCH = 80
 class RetrievalFilters:
     """Structured metadata pre-filters pushed into BOTH retrieval arms (§6.3.1).
 
-    Every field is optional; ``None`` disables that filter (the SQL guards each
-    with ``:param IS NULL OR ...``). ``date_from``/``date_to`` form a half-open
-    ``[date_from, date_to)`` window on ``documents.published_at`` (mirrors §5.5:
-    ``>= date_from`` and ``< date_to``).
+    The multi-value fields (``doc_types``, ``competitor_ids``, ``topic_ids``) are the
+    **canonical internal contract** consumed by the ``research_agent``: §6.3.4's
+    ``rewrite_query`` node emits ``docTypes[]``, ``competitorNames[]`` (resolved to
+    competitor ids) and ``topics[]`` (resolved to topic ids) as *arrays*, and the
+    ``ResearchState.filters`` annotation is literally
+    ``{doc_types, competitor_ids, topics, date_from, date_to}``. P3.3's ``POST
+    /api/v1/search`` accepts ``filters.competitorIds[]`` / multi-valued ``docTypes``
+    too, and converts a singular UI ``docType`` into a 1-tuple — so the array shape
+    is the one true internal contract and ``/search`` adapts to it.
+
+    They are :class:`tuple` (not ``list``) so instances stay hashable under
+    ``frozen=True``. The SQL matches each with ``d.<col> = ANY(...)``, so a single
+    element behaves like the old scalar equality and multiple elements OR together.
+
+    Every field is optional; ``None`` disables that filter (the SQL guards each with
+    ``:param IS NULL OR ...``). Pass ``None`` — *not* an empty tuple — to disable a
+    multi-value filter; an empty tuple ``()`` matches nothing via ``= ANY('{}')`` and
+    would starve both arms. ``date_from``/``date_to`` stay singular (§6.3.4 emits
+    them as scalars) and form a half-open ``[date_from, date_to)`` window on
+    ``documents.published_at`` (mirrors §5.5: ``>= date_from`` and ``< date_to``).
     """
 
-    doc_type: str | None = None
-    competitor_id: uuid.UUID | None = None
-    topic_id: uuid.UUID | None = None
+    doc_types: tuple[str, ...] | None = None
+    competitor_ids: tuple[uuid.UUID, ...] | None = None
+    topic_ids: tuple[uuid.UUID, ...] | None = None
     date_from: datetime | None = None
     date_to: datetime | None = None
 
@@ -104,6 +121,10 @@ class RetrievalCandidate:
 
     chunk_id: uuid.UUID
     document_id: uuid.UUID
+    #: The FULL chunk text (``document_chunks.text``), untruncated. Snippet
+    #: truncation / highlight windowing for the search results UI is the /search
+    #: router's concern (P3.3), not retrieval's — this field always carries the
+    #: complete chunk so the rerank and citation steps see the whole passage.
     text: str
     section_path: str
     doc_type: str
@@ -123,11 +144,34 @@ class RetrievalCandidate:
 
         ``distance`` is the raw cosine distance the vector arm orders by; callers
         that prefer a higher-is-better similarity (e.g. snippet badges, the refusal
-        policy threshold in §6.5.3) read this.
+        policy threshold in §6.5.3) read this. With pgvector cosine distance in
+        ``[0, 2]`` the similarity lands in ``[-1, 1]`` (1.0 = identical direction).
+
+        **None hazard:** an FTS-only hit (``distance is None`` — the chunk surfaced
+        only via the keyword arm) yields ``None`` here, and a whole result set can be
+        all-``None`` for a keyword-heavy query. Callers thresholding for the §6.5.3
+        refusal policy (e.g. "best vector cosine similarity < 0.30") MUST therefore
+        go through :func:`max_vector_score`, never a bare
+        ``max(c.vector_score for c in results)`` (which raises on a ``None`` or an
+        empty set).
         """
         if self.distance is None:
             return None
         return 1.0 - self.distance
+
+
+def max_vector_score(results: list[RetrievalCandidate]) -> float:
+    """Best vector cosine similarity across ``results``, ``None``-safe (§6.5.3).
+
+    The refusal-confidence accessor for the §6.5.3 policy ("best vector cosine
+    similarity < 0.30 …"): returns the maximum :attr:`RetrievalCandidate.vector_score`
+    over the candidates that actually came from the vector arm, ignoring FTS-only
+    hits whose ``vector_score`` is ``None``. Returns ``0.0`` when no candidate has a
+    vector score (an all-FTS result set) and ``0.0`` for an empty list — so a plain
+    ``max_vector_score(results) < 0.30`` threshold is always safe and a keyword-only
+    or empty result set reads as zero vector confidence rather than crashing.
+    """
+    return max((c.vector_score for c in results if c.vector_score is not None), default=0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -151,8 +195,18 @@ def rrf_fuse(
     ordering is deterministic — matching the SQL's ``ORDER BY rrf_score DESC, id``.
 
     This is the reference implementation the integration SQL is validated against;
-    keep the two in lockstep.
+    keep the two in lockstep. Each input list MUST already be de-duplicated (a chunk
+    id appears at most once per arm — which the SQL guarantees, since each arm's
+    ``row_number()`` ranks distinct ``document_chunks.id`` rows). A repeated id within
+    one arm would silently sum multiple ``1/(k+rank)`` terms and inflate that chunk's
+    score, so this is asserted rather than tolerated.
     """
+    assert len(set(vector_ranked)) == len(vector_ranked), (
+        "rrf_fuse: vector_ranked has duplicate ids; rank lists must be de-duplicated"
+    )
+    assert len(set(fts_ranked)) == len(fts_ranked), (
+        "rrf_fuse: fts_ranked has duplicate ids; rank lists must be de-duplicated"
+    )
     scores: dict[uuid.UUID, float] = {}
     for rank, chunk_id in enumerate(vector_ranked, start=1):
         scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (k + rank)
@@ -186,15 +240,21 @@ WITH filtered_docs AS (
       AND NOT EXISTS (
           SELECT 1 FROM documents s WHERE s.supersedes_document_id = d.id
       )
-      AND (CAST(:doc_type AS doc_type) IS NULL OR d.doc_type = CAST(:doc_type AS doc_type))
-      AND (CAST(:competitor_id AS uuid) IS NULL OR d.competitor_id = CAST(:competitor_id AS uuid))
+      -- Multi-value filters: ANY() over a bound array (one element == old scalar
+      -- equality, many == OR). The IS NULL guard is itself CAST so asyncpg can infer
+      -- the array param type (an uncast "param IS NULL" raises AmbiguousParameterError);
+      -- a None bind makes the cast NULL, disabling the filter.
+      AND (CAST(:doc_types AS doc_type[]) IS NULL
+           OR d.doc_type = ANY(CAST(:doc_types AS doc_type[])))
+      AND (CAST(:competitor_ids AS uuid[]) IS NULL
+           OR d.competitor_id = ANY(CAST(:competitor_ids AS uuid[])))
       AND (CAST(:date_from AS timestamptz) IS NULL
            OR d.published_at >= CAST(:date_from AS timestamptz))
       AND (CAST(:date_to AS timestamptz) IS NULL
            OR d.published_at < CAST(:date_to AS timestamptz))
-      AND (CAST(:topic_id AS uuid) IS NULL OR EXISTS (
+      AND (CAST(:topic_ids AS uuid[]) IS NULL OR EXISTS (
             SELECT 1 FROM document_topics dt
-            WHERE dt.document_id = d.id AND dt.topic_id = CAST(:topic_id AS uuid)))
+            WHERE dt.document_id = d.id AND dt.topic_id = ANY(CAST(:topic_ids AS uuid[]))))
 ),
 vector_hits AS (
     SELECT dc.id,
@@ -338,9 +398,14 @@ async def _run_hybrid(
     params: dict[str, Any] = {
         "qvec": _qvec_literal(query_embedding),
         "qtext": query_text,
-        "doc_type": filters.doc_type,
-        "competitor_id": filters.competitor_id,
-        "topic_id": filters.topic_id,
+        # Multi-value filters bind as Python lists so the driver renders a Postgres
+        # array literal for the ``= ANY(CAST(:x AS <type>[]))`` guard; ``None`` keeps
+        # the ``:x IS NULL`` short-circuit that disables the filter entirely.
+        "doc_types": None if filters.doc_types is None else list(filters.doc_types),
+        "competitor_ids": (
+            None if filters.competitor_ids is None else list(filters.competitor_ids)
+        ),
+        "topic_ids": None if filters.topic_ids is None else list(filters.topic_ids),
         "date_from": filters.date_from,
         "date_to": filters.date_to,
         "vector_k": int(vector_k),
@@ -413,6 +478,7 @@ __all__ = [
     "EF_SEARCH",
     "RetrievalFilters",
     "RetrievalCandidate",
+    "max_vector_score",
     "rrf_fuse",
     "hybrid_search",
     "embed_and_search",

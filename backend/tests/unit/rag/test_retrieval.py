@@ -19,6 +19,7 @@ Two concerns, both offline:
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 import pytest
 
@@ -30,8 +31,10 @@ from app.rag.retrieval import (
     FUSED_K,
     RRF_K,
     VECTOR_K,
+    RetrievalCandidate,
     RetrievalFilters,
     _qvec_literal,
+    max_vector_score,
     rrf_fuse,
 )
 
@@ -134,6 +137,15 @@ def test_rrf_empty_arms_returns_empty() -> None:
     assert rrf_fuse([], []) == []
 
 
+def test_rrf_rejects_duplicate_ids_within_an_arm() -> None:
+    """Duplicate ids in one arm would silently inflate that chunk's score by summing
+    multiple 1/(k+rank) terms; the reference impl asserts de-duplicated rank lists."""
+    with pytest.raises(AssertionError, match="vector_ranked has duplicate ids"):
+        rrf_fuse([ID_A, ID_A], [ID_B])
+    with pytest.raises(AssertionError, match="fts_ranked has duplicate ids"):
+        rrf_fuse([ID_A], [ID_B, ID_B])
+
+
 def test_rrf_larger_k_compresses_score_gaps() -> None:
     """A larger k makes adjacent-rank score differences smaller (sanity on the
     1/(k+rank) shape) — k=60 is the chosen balance."""
@@ -180,16 +192,26 @@ def test_sql_has_filtered_docs_prefilter_with_status_and_latest_version() -> Non
 
 
 def test_sql_pushes_every_metadata_filter_into_the_prefilter() -> None:
-    """All four structured filters + topic EXISTS appear, each guarded by IS NULL so
-    a None disables it — pushed into BOTH arms via the shared CTE (§6.3.1)."""
+    """All structured filters + topic EXISTS appear, each guarded by IS NULL so a
+    None disables it — pushed into BOTH arms via the shared CTE (§6.3.1).
+
+    The multi-value filters (``doc_types``, ``competitor_ids``, ``topic_ids`` per
+    §6.3.4) match with ``= ANY(...)`` over a bound array; the date range stays scalar.
+    The ``IS NULL`` guard is itself CAST so asyncpg can infer the array param's type.
+    """
     sql = _sql_text()
-    # doc_type (cast to the enum), competitor_id, date range, topic via EXISTS.
-    assert "CAST(:doc_type AS doc_type) IS NULL OR d.doc_type = CAST(:doc_type AS doc_type)" in sql
-    assert "d.competitor_id = CAST(:competitor_id AS uuid)" in sql
+    # doc_types -> ANY over the enum array; IS NULL branch is CAST for type inference.
+    assert "CAST(:doc_types AS doc_type[]) IS NULL" in sql
+    assert "d.doc_type = ANY(CAST(:doc_types AS doc_type[]))" in sql
+    # competitor_ids -> ANY over a uuid array.
+    assert "CAST(:competitor_ids AS uuid[]) IS NULL" in sql
+    assert "d.competitor_id = ANY(CAST(:competitor_ids AS uuid[]))" in sql
+    # date range stays scalar (§6.3.4 emits date_from/date_to singular).
     assert "d.published_at >= CAST(:date_from AS timestamptz)" in sql
     assert "d.published_at < CAST(:date_to AS timestamptz)" in sql
+    # topic_ids -> ANY over a uuid array inside the document_topics EXISTS.
     assert "document_topics dt" in sql
-    assert "dt.topic_id = CAST(:topic_id AS uuid)" in sql
+    assert "dt.topic_id = ANY(CAST(:topic_ids AS uuid[]))" in sql
 
 
 def test_sql_vector_arm_orders_by_cosine_distance_with_limit() -> None:
@@ -232,9 +254,15 @@ def test_sql_binds_query_inputs_as_parameters_never_interpolated() -> None:
     assert "CAST(:qvec AS vector(1536))" in sql
     # SQLAlchemy parsed these as real bind parameters.
     bind_keys = set(_HYBRID_SQL._bindparams.keys())
-    assert {"qtext", "qvec", "doc_type", "competitor_id", "topic_id", "date_from", "date_to"} <= (
-        bind_keys
-    )
+    assert {
+        "qtext",
+        "qvec",
+        "doc_types",
+        "competitor_ids",
+        "topic_ids",
+        "date_from",
+        "date_to",
+    } <= bind_keys
 
 
 def test_sql_selects_display_fields_for_search_rendering() -> None:
@@ -265,14 +293,104 @@ def test_qvec_literal_rejects_wrong_dimensionality() -> None:
 
 
 # ---------------------------------------------------------------------------
-# RetrievalFilters — defaults are all-None (no filter).
+# RetrievalFilters — array-shaped multi-value filters (§6.3.4 contract).
 # ---------------------------------------------------------------------------
 
 
 def test_retrieval_filters_default_to_none() -> None:
     f = RetrievalFilters()
-    assert f.doc_type is None
-    assert f.competitor_id is None
-    assert f.topic_id is None
+    assert f.doc_types is None
+    assert f.competitor_ids is None
+    assert f.topic_ids is None
     assert f.date_from is None
     assert f.date_to is None
+
+
+def test_retrieval_filters_hold_multi_value_tuples() -> None:
+    """The §6.3.4 contract: doc_types / competitor_ids / topic_ids are arrays."""
+    cid = uuid.uuid4()
+    tid = uuid.uuid4()
+    f = RetrievalFilters(
+        doc_types=("regulatory_announcement", "earnings_call"),
+        competitor_ids=(cid,),
+        topic_ids=(tid,),
+    )
+    assert f.doc_types == ("regulatory_announcement", "earnings_call")
+    assert f.competitor_ids == (cid,)
+    assert f.topic_ids == (tid,)
+
+
+def test_retrieval_filters_are_hashable() -> None:
+    """Tuples (not lists) keep the frozen dataclass hashable — needed for caching /
+    use as dict keys and to honor ``frozen=True``."""
+    f = RetrievalFilters(doc_types=("press_release",), competitor_ids=(uuid.uuid4(),))
+    assert hash(f) == hash(f)
+    assert len({f, f}) == 1
+
+
+def test_retrieval_filters_single_element_tuple_is_the_search_adapter_shape() -> None:
+    """P3.3's /search converts its singular ``docType`` into a 1-tuple; a single
+    element is valid and the SQL's ANY() treats it like scalar equality."""
+    f = RetrievalFilters(doc_types=("regulatory_announcement",))
+    assert f.doc_types == ("regulatory_announcement",)
+    assert len(f.doc_types) == 1
+
+
+# ---------------------------------------------------------------------------
+# RetrievalCandidate.vector_score + max_vector_score — refusal-policy accessor
+# (§6.5.3). vector_score is None for FTS-only hits; max_vector_score is None-safe.
+# ---------------------------------------------------------------------------
+
+
+def _candidate(*, distance: float | None) -> RetrievalCandidate:
+    """A minimal RetrievalCandidate with a given vector distance (other fields are
+    placeholders — only ``distance``/``vector_score`` matter for these tests)."""
+    return RetrievalCandidate(
+        chunk_id=uuid.uuid4(),
+        document_id=uuid.uuid4(),
+        text="placeholder chunk text",
+        section_path="Body",
+        doc_type="press_release",
+        title="t",
+        url=None,
+        published_at=datetime(2026, 1, 1),
+        competitor_id=None,
+        rrf_score=0.1,
+        vector_rank=None if distance is None else 1,
+        fts_rank=1 if distance is None else None,
+        distance=distance,
+        fts_rank_score=0.5 if distance is None else None,
+    )
+
+
+def test_vector_score_is_one_minus_distance() -> None:
+    """distance 0.3 -> similarity 0.7 (vector_score = 1 - cosine_distance)."""
+    assert _candidate(distance=0.3).vector_score == pytest.approx(0.7)
+
+
+def test_vector_score_is_none_for_fts_only_hit() -> None:
+    """An FTS-only hit (distance is None) yields vector_score None — the hazard the
+    §6.5.3 refusal check must guard against."""
+    assert _candidate(distance=None).vector_score is None
+
+
+def test_max_vector_score_picks_best_ignoring_none() -> None:
+    """Mixed None / values -> the max of the present vector scores."""
+    results = [
+        _candidate(distance=0.3),  # score 0.7
+        _candidate(distance=None),  # None (ignored)
+        _candidate(distance=0.1),  # score 0.9 (the max)
+    ]
+    assert max_vector_score(results) == pytest.approx(0.9)
+
+
+def test_max_vector_score_all_none_is_zero() -> None:
+    """An all-FTS result set has no vector score -> 0.0 (safe sub-threshold), not a
+    crash on ``max`` of an empty/None sequence."""
+    results = [_candidate(distance=None), _candidate(distance=None)]
+    assert max_vector_score(results) == 0.0
+
+
+def test_max_vector_score_empty_is_zero() -> None:
+    """No candidates at all -> 0.0 (reads as zero vector confidence)."""
+    assert max_vector_score([]) == 0.0
