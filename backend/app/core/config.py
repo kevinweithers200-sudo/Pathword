@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
+        # Later file in the tuple wins; backend/.env overrides repo-root .env.
         env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",

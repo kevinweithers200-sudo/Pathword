@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI
 
+from app.core.config import get_settings
 from app.core.logging import configure_logging
 
 
@@ -23,9 +24,10 @@ def create_app() -> FastAPI:
     """Construct and return the configured FastAPI application."""
     from app.api.v1.router import router as v1_router
 
+    settings = get_settings()
     application = FastAPI(
         title="Pathword API",
-        version="0.1.0",
+        version=settings.app_version,
         docs_url="/api/v1/docs",
         openapi_url="/api/v1/openapi.json",
         redoc_url=None,

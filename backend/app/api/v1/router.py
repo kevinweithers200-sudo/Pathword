@@ -5,65 +5,94 @@ each phase of the plan is implemented.
 """
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import redis.asyncio as aioredis
 import structlog
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 router = APIRouter()
 logger = structlog.get_logger(__name__)
 
 
-async def _check_db(database_url: str) -> tuple[str, str | None]:
-    """Ping Postgres via a short-lived engine. Returns ('ok', None) or ('error', reason)."""
+async def _check_db_and_migrations(database_url: str) -> tuple[str, str | None, str]:
+    """Open a single NullPool engine, run SELECT 1, and read alembic_version rows.
+
+    Returns (db_status, db_error, migrations_status).
+    migrations_status is 'current', 'behind', or 'unknown'.
+    """
+    engine = create_async_engine(database_url, poolclass=NullPool, pool_pre_ping=False)
+    db_status = "error"
+    db_err: str | None = None
+    migrations_status = "unknown"
+
     try:
-        engine = create_async_engine(database_url, pool_pre_ping=False)
         async with asyncio.timeout(2):
             async with engine.connect() as conn:
+                # DB ping
                 await conn.execute(text("SELECT 1"))
-        await engine.dispose()
-        return "ok", None
-    except Exception as exc:  # noqa: BLE001
-        return "error", str(exc)
+                db_status = "ok"
 
-
-async def _get_alembic_revision(database_url: str) -> str | None:
-    """Query alembic_version for the current revision. Returns None if table absent."""
-    try:
-        engine = create_async_engine(database_url, pool_pre_ping=False)
-        async with asyncio.timeout(2):
-            async with engine.connect() as conn:
-                result = await conn.execute(
-                    text(
-                        "SELECT version_num FROM alembic_version LIMIT 1"
+                # Read all applied revisions
+                try:
+                    result = await conn.execute(
+                        text("SELECT version_num FROM alembic_version")
                     )
-                )
-                row = result.fetchone()
-        await engine.dispose()
-        return row[0] if row else None
-    except Exception:  # noqa: BLE001
-        return None
+                    applied_revs = {row[0] for row in result.fetchall()}
+                except Exception:  # noqa: BLE001
+                    # Table absent — treat as no migrations applied
+                    applied_revs = set()
+
+        # Compare applied revisions to script heads (set-based)
+        head_revs = _get_alembic_heads()
+        if applied_revs == head_revs:
+            # Equal sets (including both empty) → current
+            migrations_status = "current"
+        elif applied_revs and not head_revs:
+            # Migrations applied but scripts missing — treat as current
+            migrations_status = "current"
+        else:
+            migrations_status = "behind"
+
+    except Exception as exc:  # noqa: BLE001
+        db_err = str(exc)
+    finally:
+        try:
+            await engine.dispose()
+        except Exception:  # noqa: BLE001
+            pass
+
+    return db_status, db_err, migrations_status
 
 
-def _get_alembic_head() -> str | None:
-    """Return the Alembic head revision from the migration scripts, or None if absent."""
+def _get_alembic_heads() -> set[str]:
+    """Return the set of Alembic head revisions from the migration scripts.
+
+    Resolves script_location relative to this file (backend/alembic) instead of
+    CWD, so the check works regardless of where uvicorn is launched from.
+    Returns an empty set when the scripts directory is missing.
+    """
     try:
         from alembic.config import Config
         from alembic.script import ScriptDirectory
 
+        # __file__ is backend/app/api/v1/router.py → go up 4 levels to backend/
+        backend_dir = Path(__file__).resolve().parents[3]
+        script_location = str(backend_dir / "alembic")
+
         cfg = Config()
-        cfg.set_main_option("script_location", "alembic")
+        cfg.set_main_option("script_location", script_location)
         script = ScriptDirectory.from_config(cfg)
-        heads = script.get_heads()
-        return heads[0] if heads else None
+        return set(script.get_heads())
     except Exception:  # noqa: BLE001
-        return None
+        return set()
 
 
 async def _check_redis(redis_url: str) -> tuple[str, str | None]:
@@ -81,34 +110,13 @@ async def _check_redis(redis_url: str) -> tuple[str, str | None]:
             await client.aclose()
 
 
-async def _check_migrations(database_url: str) -> str:
-    """Compare DB revision to Alembic head.
-
-    Returns 'current', 'behind', or 'unknown'.
-    Both empty → 'current' (fresh DB, no migrations yet).
-    """
-    db_rev = await _get_alembic_revision(database_url)
-    head_rev = _get_alembic_head()
-
-    if db_rev is None and head_rev is None:
-        return "current"
-    if db_rev == head_rev:
-        return "current"
-    if db_rev is None and head_rev is not None:
-        return "behind"
-    if db_rev is not None and head_rev is None:
-        # Migrations applied but scripts missing — treat as current for health
-        return "current"
-    return "behind"
-
-
 @router.get(
     "/health",
     summary="Liveness/readiness check",
     response_description="Service health status",
     tags=["ops"],
 )
-async def health() -> JSONResponse:
+async def health(settings: Settings = Depends(get_settings)) -> JSONResponse:  # noqa: B008
     """Return service health after pinging Postgres and Redis.
 
     HTTP 200 when all components are ok; HTTP 503 when any component is
@@ -117,16 +125,10 @@ async def health() -> JSONResponse:
     Response schema (exact):
         {"status":"ok","db":"ok","redis":"ok","migrations":"current","version":"0.1.0"}
     """
-    settings = get_settings()
-
-    db_status, db_err = await _check_db(settings.database_url)
+    db_status, db_err, migrations_status = await _check_db_and_migrations(
+        settings.database_url
+    )
     redis_status, redis_err = await _check_redis(settings.redis_url)
-
-    # Only check migrations when db is up; otherwise return 'unknown'
-    if db_status == "ok":
-        migrations_status = await _check_migrations(settings.database_url)
-    else:
-        migrations_status = "unknown"
 
     # Determine overall status
     is_degraded = (
@@ -145,7 +147,8 @@ async def health() -> JSONResponse:
         "version": settings.app_version,
     }
 
-    if db_err or redis_err:
+    # Warn on every degraded outcome, including migrations behind
+    if is_degraded:
         await logger.awarning(
             "health.degraded",
             db=db_status,
