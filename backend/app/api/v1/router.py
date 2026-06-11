@@ -18,6 +18,7 @@ from sqlalchemy.pool import NullPool
 
 from app.api.v1.routers import admin as admin_router
 from app.api.v1.routers import auth as auth_router
+from app.api.v1.routers import search as search_router
 from app.api.v1.routers import users as users_router
 from app.core.config import Settings, get_settings
 
@@ -27,6 +28,7 @@ logger = structlog.get_logger(__name__)
 router.include_router(auth_router.router, prefix="/auth", tags=["auth"])
 router.include_router(users_router.router, prefix="/users", tags=["users"])
 router.include_router(admin_router.router, prefix="/admin", tags=["admin"])
+router.include_router(search_router.router, prefix="/search", tags=["search"])
 
 
 async def _check_db_and_migrations(database_url: str) -> tuple[str, str | None, str]:

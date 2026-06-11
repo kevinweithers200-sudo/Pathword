@@ -9,14 +9,14 @@ from arq.connections import ArqRedis, RedisSettings
 from fastapi import FastAPI
 
 from app.core.config import get_settings
-from app.core.db import dispose_engine, init_engine
+from app.core.db import dispose_engine, get_sessionmaker, init_engine
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Configure logging, the DB engine, and the ARQ enqueue pool on startup.
+    """Configure logging, the DB engine, ARQ enqueue pool, and LLM provider on startup.
 
     The ARQ redis pool (``app.state.arq_pool``) lets API handlers enqueue worker
     jobs (e.g. the P2.8 ingestion trigger) WITHOUT importing the worker module's
@@ -24,6 +24,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     It is created from ``REDIS_URL`` and closed on shutdown. If ``REDIS_URL`` is
     unset (e.g. a minimal test harness), the pool is left ``None`` and any handler
     that needs it surfaces a clear error via :func:`app.api.deps.get_arq_pool`.
+
+    The LLM provider (``app.state.provider``) is the :class:`~app.llm.provider.LLMProvider`
+    singleton used by the ``POST /api/v1/search`` endpoint (P3.3) to embed query
+    text.  It is wired to a :class:`~app.llm.provider.SqlAlchemyLLMCallRecorder`
+    that writes ``llm_calls`` rows via the module-level session-maker (each
+    recording opens a short-lived session so telemetry never participates in the
+    request's session).  Left ``None`` when ``OPENAI_API_KEY`` is unset; the
+    ``get_provider`` dependency in the search router surfaces a clean 500 error.
     """
     configure_logging()
     init_engine()
@@ -33,6 +41,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.arq_pool = None
     if redis_url:
         app.state.arq_pool = await create_pool(RedisSettings.from_dsn(redis_url))
+
+    # Build the LLM provider for the API process (used by POST /search, P3.3).
+    # Mirrors the worker's startup pattern (worker.py startup hook): construct with
+    # a SqlAlchemyLLMCallRecorder bound to the module session-maker so embedding
+    # calls are attributed in llm_calls without participating in the request txn.
+    app.state.provider = None
+    if get_settings().openai_api_key:
+        from app.llm import SqlAlchemyLLMCallRecorder, get_provider
+
+        sessionmaker = get_sessionmaker()
+        app.state.provider = get_provider(SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker))
 
     await logger.ainfo("app.startup", version=app.version)
     yield
