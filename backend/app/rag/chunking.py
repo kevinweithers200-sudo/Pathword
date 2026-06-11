@@ -13,16 +13,27 @@ The common substrate is the blank-line-delimited **paragraph group** used by
 
 - ``earnings_call`` — **speaker-turn** units. A line shaped
   ``**{Name} — {Role}:** {text}`` (Section 6.1.3's ``**Name — Role:**`` detector)
-  starts a new turn; the turn's ``{Name} — {Role}`` label is appended to
-  ``section_path`` so a retrieved chunk is always attributable to ONE speaker
-  (Section 6.1.3). Consecutive turns by the SAME speaker within a section pack
-  together up to the budget; a different speaker starts a fresh chunk.
+  starts a new turn; the turn's ``{Name} — {Role}`` label is the unit's
+  ``section_path`` suffix.
 - ``regulatory_announcement`` — **numbered-clause** units. The corpus's
   top-level ``## N. Title`` clauses are already split by the heading stack; this
   adds the *nested* ``N.M.`` sub-clause rule (Section 6.1.3's
   ``^\\(?\\d+(\\.\\d+)*\\)?[.)]\\s`` detector), so ``3.1`` and ``3.2`` inside
-  ``## 3. Requirements`` become distinct units with the clause number appended to
-  ``section_path`` (Section 6.1.2 step 6's ``... > Section 4 > 4.2``).
+  ``## 3. Requirements`` become distinct units with the clause number as their
+  ``section_path`` suffix (Section 6.1.2 step 6's ``... > Section 4 > 4.2``).
+
+Packing is **cross-unit and greedy** (the architect's resolution of the
+§6.1.3-vs-step-3 tension): the per-``doc_type`` rule is used to *detect* atomic
+units (for the no-split guarantee and ``section_path`` labelling), but consecutive
+units — *including across a speaker or clause change* — are packed together toward
+the 512-token target. A boundary is forced ONLY by the token ceiling (adding the
+next unit would exceed the target), not by a speaker/clause change, so short
+alternating Q&A turns and short numbered clauses no longer fragment into tiny
+sub-floor chunks (the citation-quality failure §6.1.4 warns against). Each chunk's
+``section_path`` carries the suffix of its **leading** unit, so a chunk dominated by
+one substantive turn/clause is still attributable to that one speaker/clause
+(§6.1.3's invariant for the common long-turn case); a single unit > 640 tokens is
+force-split, its pieces all keeping that unit's suffix (step 4).
 
 ``doc_type=None`` (the default) keeps the generic paragraph-group behaviour for
 every type — the P2.5 contract, unchanged.
@@ -34,14 +45,15 @@ Invariants (the contract Phase 3 retrieval depends on)
 - No chunk exceeds :data:`CHUNK_MAX_TOKENS`; a single oversize unit (speaker turn
   or clause included) is force-split at sentence boundaries (Section 6.1.2 step 4 /
   6.1.3: "never split across chunks unless it individually exceeds 640 tokens").
-- Adjacent chunks *within one section_path* overlap by ~:data:`CHUNK_OVERLAP_RATIO`
+- Adjacent chunks *within one leaf section* overlap by ~:data:`CHUNK_OVERLAP_RATIO`
   of the target, snapped backward to a sentence boundary (step 3). Overlap never
-  bleeds across a section_path boundary — a new section, speaker, or clause starts
-  a fresh chunk.
-- ``section_path`` is the ``>``-joined heading trail (plus speaker/clause); text
-  before the first heading gets ``_preamble`` (step 6).
+  bleeds across a leaf-section (heading) boundary — a new heading section starts a
+  fresh chunk; a speaker/clause change does NOT (units pack greedily across it).
+- ``section_path`` is the ``>``-joined heading trail plus the LEADING unit's
+  speaker/clause suffix for the chunk; text before the first heading gets
+  ``_preamble`` (step 6).
 - A trailing chunk under :data:`TAIL_MERGE_THRESHOLD` is merged backward into the
-  previous chunk *of the same section_path* when the result still fits the ceiling
+  previous chunk *of the same leaf section* when the result still fits the ceiling
   (step 5); a whole section that is short stays its own chunk.
 - ``chunk_index`` is sequential across the whole document, 0-based (step 7).
 
@@ -56,7 +68,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from itertools import groupby
 
 import tiktoken
 
@@ -263,10 +274,12 @@ def _split_sentences(text: str) -> list[str]:
 #
 # A doc-type unitizer turns one leaf-section body into a list of ``_DocUnit``s.
 # Each unit carries the chunkable ``text`` plus an optional ``section_suffix``
-# (the speaker label or clause number) appended to the section's heading path, so
-# the packer can group consecutive units by their FULL section_path — keeping a
-# chunk attributable to one speaker / one clause (Section 6.1.3) while still
-# packing short same-speaker / same-clause units together up to the budget.
+# (the speaker label or clause number) appended to the section's heading path. The
+# packer (``_pack_section``) packs consecutive units greedily ACROSS speaker/clause
+# changes toward the 512 target, labelling each chunk by its LEADING unit's suffix
+# — so a chunk dominated by one substantive turn/clause stays attributable to that
+# speaker/clause (Section 6.1.3), while short consecutive units pack together to
+# honour the 64-token floor and avoid the fragmentation §6.1.4 warns against.
 # ---------------------------------------------------------------------------
 
 # The doc types whose §6.1.3 atomic-unit rule refines the generic paragraph group.
@@ -474,63 +487,89 @@ def _hard_split_tokens(text: str) -> list[str]:
     return pieces
 
 
-def _pack_section(units: list[str]) -> list[str]:
-    """Greedily pack ``units`` into ≤ ``CHUNK_TARGET_TOKENS`` chunk texts.
+def _pack_section(units: list[_DocUnit]) -> list[tuple[str, str]]:
+    """Greedily pack ``units`` into ≤ ``CHUNK_TARGET_TOKENS`` ``(text, suffix)`` chunks.
 
-    Each closed chunk seeds the next with the previous chunk's overlap prefix
-    (Section 6.1.2 step 3). An individual unit larger than ``CHUNK_MAX_TOKENS`` is
-    force-split first (step 4). Tail-merge (step 5) is applied last.
+    Packing is **cross-unit** (Section 6.1.2 step 3 / 6.1.3, architect's resolution
+    of the §6.1.3-vs-step-3 tension): consecutive atomic units — even a different
+    speaker or a different clause — are packed together toward the 512 target. A new
+    chunk is forced ONLY when adding the next unit would exceed the target (then the
+    next chunk is seeded with the previous chunk's overlap prefix, step 3) or when a
+    single unit exceeds ``CHUNK_MAX_TOKENS`` (force-split first, step 4). This honours
+    the 64-token floor and avoids the speaker/clause fragmentation §6.1.4 warns
+    against, while the per-unit *detection* (and the no-split guarantee) is preserved.
+
+    Each emitted chunk carries the ``section_suffix`` of its **leading** unit (the
+    first unit packed into it), so its ``section_path`` reflects that leading
+    speaker/clause. A chunk holding a single long turn/clause therefore stays
+    attributable to that one speaker/clause (the substantive-turn case §6.1.3 cares
+    about); short consecutive units pack together and the chunk is labelled by
+    whichever unit opened it. Tail-merge (step 5) is applied last (within this
+    section; a merged tail keeps the leading chunk's suffix).
     """
-    # Pre-expand any oversize unit into ceiling-safe sub-units.
-    expanded: list[str] = []
+    # Pre-expand any oversize unit into ceiling-safe sub-units, preserving each
+    # piece's suffix (all pieces of one force-split unit keep that unit's
+    # speaker/clause label — the §6.1.3 step-4 carve-out).
+    expanded: list[_DocUnit] = []
     for unit in units:
-        if count_tokens(unit) > CHUNK_MAX_TOKENS:
-            expanded.extend(_force_split_unit(unit))
+        if count_tokens(unit.text) > CHUNK_MAX_TOKENS:
+            expanded.extend(
+                _DocUnit(text=piece, section_suffix=unit.section_suffix)
+                for piece in _force_split_unit(unit.text)
+            )
         else:
             expanded.append(unit)
 
-    chunk_texts: list[str] = []
+    # Greedy pack. ``current`` is the open chunk text; ``lead_suffix`` is the
+    # section_suffix of the unit that opened it (used for the chunk's section_path).
+    chunks: list[tuple[str, str]] = []
     current = ""
+    lead_suffix = ""
     for unit in expanded:
-        candidate = f"{current}\n\n{unit}".strip() if current else unit
+        candidate = f"{current}\n\n{unit.text}".strip() if current else unit.text
         if current and count_tokens(candidate) > CHUNK_TARGET_TOKENS:
-            # Close the current chunk and start a new one seeded with overlap.
-            chunk_texts.append(current)
+            # Close the current chunk and start a new one seeded with overlap. The
+            # new chunk's leading unit is this one, so it labels the next chunk.
+            chunks.append((current, lead_suffix))
             overlap = _overlap_prefix(current)
-            current = f"{overlap}\n\n{unit}".strip() if overlap else unit
+            current = f"{overlap}\n\n{unit.text}".strip() if overlap else unit.text
+            lead_suffix = unit.section_suffix
             # The seeded chunk could exceed the ceiling if overlap + unit is big;
-            # guard the invariant by force-splitting it.
+            # guard the invariant by force-splitting it (pieces keep this suffix).
             if count_tokens(current) > CHUNK_MAX_TOKENS:
                 forced = _force_split_unit(current)
-                chunk_texts.extend(forced[:-1])
+                chunks.extend((piece, lead_suffix) for piece in forced[:-1])
                 current = forced[-1]
         else:
+            if not current:
+                lead_suffix = unit.section_suffix
             current = candidate
     if current:
-        chunk_texts.append(current)
+        chunks.append((current, lead_suffix))
 
-    return _apply_tail_merge(chunk_texts)
+    return _apply_tail_merge(chunks)
 
 
-def _apply_tail_merge(chunk_texts: list[str]) -> list[str]:
+def _apply_tail_merge(chunks: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """Merge a sub-``TAIL_MERGE_THRESHOLD`` final chunk backward (Section 6.1.1).
 
     Only the *trailing* chunk of a section is eligible, and only when the merge
-    keeps the result ≤ ``CHUNK_MAX_TOKENS``. A short *whole* section (a single
-    chunk) is left as-is — there is nothing to merge into, and Section 6.1.1
+    keeps the result ≤ ``CHUNK_MAX_TOKENS``. The merged chunk keeps the **previous**
+    chunk's leading suffix (the tail folds into it). A short *whole* section (a
+    single chunk) is left as-is — there is nothing to merge into, and Section 6.1.1
     permits a standalone short section.
     """
-    if len(chunk_texts) < 2:
-        return chunk_texts
-    last = chunk_texts[-1]
-    if count_tokens(last) >= TAIL_MERGE_THRESHOLD:
-        return chunk_texts
-    prev = chunk_texts[-2]
-    merged = f"{prev}\n\n{last}".strip()
+    if len(chunks) < 2:
+        return chunks
+    last_text, _last_suffix = chunks[-1]
+    if count_tokens(last_text) >= TAIL_MERGE_THRESHOLD:
+        return chunks
+    prev_text, prev_suffix = chunks[-2]
+    merged = f"{prev_text}\n\n{last_text}".strip()
     if count_tokens(merged) <= CHUNK_MAX_TOKENS:
-        return [*chunk_texts[:-2], merged]
+        return [*chunks[:-2], (merged, prev_suffix)]
     # Merge would breach the ceiling: keep the short tail standalone.
-    return chunk_texts
+    return chunks
 
 
 # ---------------------------------------------------------------------------
@@ -559,15 +598,18 @@ def chunk_markdown(
     """Chunk ``body_markdown`` into token-bounded, heading-aware :class:`Chunk`s.
 
     Section 6.1.2 algorithm with the Section 6.1.3 per-``doc_type`` atomic-unit
-    rules: ``earnings_call`` splits each section into **speaker turns** (the
-    ``{Name} — {Role}`` label appended to ``section_path``), and
-    ``regulatory_announcement`` splits into **numbered (sub-)clauses** (the clause
-    number appended). ``doc_type`` ``None`` / ``press_release`` / ``news_article``
-    / ``product_launch`` use the generic **paragraph-group** substrate. Consecutive
-    units that share a full ``section_path`` (same heading AND same speaker/clause)
-    pack together up to the budget; a change of section, speaker, or clause starts a
-    fresh chunk, so a chunk is always attributable to one speaker / one clause
-    (Section 6.1.3).
+    rules: ``earnings_call`` *detects* **speaker turns** (the ``{Name} — {Role}``
+    label) and ``regulatory_announcement`` *detects* **numbered (sub-)clauses** (the
+    clause number); ``doc_type`` ``None`` / ``press_release`` / ``news_article`` /
+    ``product_launch`` use the generic **paragraph-group** substrate. Consecutive
+    units within one leaf (heading) section pack together greedily toward the budget
+    **across speaker/clause changes** (the architect's resolution of the
+    §6.1.3-vs-step-3 tension): only a new heading section, or the token ceiling,
+    starts a fresh chunk — a speaker/clause change does not. Each chunk's
+    ``section_path`` carries the suffix of its **leading** unit, so a chunk dominated
+    by one substantive turn/clause stays attributable to that speaker/clause
+    (Section 6.1.3), while short consecutive turns/clauses pack together to honour
+    the 64-token floor and avoid the fragmentation §6.1.4 warns against.
 
     ``title`` is accepted for API symmetry with :func:`embedding_input`, but does
     **not** alter the chunk text or ``section_path`` — the document's own ``# Title``
@@ -576,8 +618,8 @@ def chunk_markdown(
     *embedding input*, never to the stored chunk text — Section 6.2.2.)
 
     Returns chunks with a contiguous ``chunk_index`` 0..n-1 in document order.
-    Overlap is applied only *within* one ``section_path``; each new section_path
-    starts a fresh chunk. Returns ``[]`` for empty/whitespace-only input.
+    Overlap is applied only *within* one leaf (heading) section; each new heading
+    section starts a fresh chunk. Returns ``[]`` for empty/whitespace-only input.
     """
     _ = title  # documented no-op for chunk text; see docstring + embedding_input.
     chunks: list[Chunk] = []
@@ -586,23 +628,23 @@ def chunk_markdown(
         units = _unitize(section.text, doc_type)
         if not units:
             continue
-        # Group CONSECUTIVE units that share a section_path suffix (same speaker /
-        # clause / generic), then pack each group independently so overlap and
-        # tail-merge stay within a single section_path and a chunk never spans two
-        # speakers or two clauses (Section 6.1.3).
-        for suffix, group in groupby(units, key=lambda u: u.section_suffix):
-            section_path = _join_section_path(section.section_path, suffix)
-            group_texts = [u.text for u in group]
-            for chunk_text in _pack_section(group_texts):
-                chunks.append(
-                    Chunk(
-                        chunk_index=index,
-                        text=chunk_text,
-                        token_count=count_tokens(chunk_text),
-                        section_path=section_path,
-                    )
+        # Pack ALL of a leaf section's consecutive units greedily toward the target
+        # (cross-unit — a speaker/clause change does NOT force a boundary, only the
+        # ceiling does; Section 6.1.2 step 3, architect's resolution of §6.1.3).
+        # Each chunk's section_path is the heading trail + the LEADING unit's
+        # speaker/clause suffix, so a chunk dominated by one substantive turn/clause
+        # stays attributable to that speaker/clause (Section 6.1.3); overlap and
+        # tail-merge stay within this one section.
+        for chunk_text, lead_suffix in _pack_section(units):
+            chunks.append(
+                Chunk(
+                    chunk_index=index,
+                    text=chunk_text,
+                    token_count=count_tokens(chunk_text),
+                    section_path=_join_section_path(section.section_path, lead_suffix),
                 )
-                index += 1
+            )
+            index += 1
     return chunks
 
 

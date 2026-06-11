@@ -75,7 +75,14 @@ async def _count_chunks(session: AsyncSession, document_id: uuid.UUID) -> int:
 async def test_rechunk_replaces_chunks_with_doc_type_aware_split(
     db_session: AsyncSession,
 ) -> None:
-    """rechunk_document writes per-doc_type (speaker-turn) chunks for an earnings call."""
+    """rechunk_document writes per-doc_type chunks for an earnings call.
+
+    With greedy cross-unit packing (§6.1.3 architect's resolution), the two SHORT
+    speaker turns pack into ONE chunk labelled by the LEADING speaker (Jane Roe) —
+    not two tiny per-speaker chunks. The chunk still carries the §6.1.3 speaker
+    suffix on its section_path (proving the doc_type-aware detection ran) and a
+    provider embedding.
+    """
     document_id = await _make_processed_doc(db_session)
     document = await db_session.get(Document, document_id)
     assert document is not None
@@ -84,7 +91,7 @@ async def test_rechunk_replaces_chunks_with_doc_type_aware_split(
     result = await rechunk_document(provider, db_session, document, trace_id=str(uuid.uuid4()))
     await db_session.flush()
 
-    assert result.chunk_count >= 2  # two speaker turns → at least two chunks
+    assert result.chunk_count >= 1
     rows = (
         (
             await db_session.execute(
@@ -97,9 +104,14 @@ async def test_rechunk_replaces_chunks_with_doc_type_aware_split(
         .all()
     )
     paths = {r.section_path for r in rows}
-    # The speaker label is appended to section_path (the §6.1.3 earnings_call rule).
+    # The two short turns pack together; the chunk is labelled by the LEADING
+    # speaker (Jane Roe) — the §6.1.3 earnings_call suffix on section_path.
     assert "Acme Q1 2026 Earnings Call > Q&A > Jane Roe — Analyst" in paths
-    assert "Acme Q1 2026 Earnings Call > Q&A > John Doe — Chief Financial Officer" in paths
+    # John's turn packed into the same chunk (no separate John-suffixed path).
+    assert "Acme Q1 2026 Earnings Call > Q&A > John Doe — Chief Financial Officer" not in paths
+    all_text = "\n".join(r.text for r in rows)
+    assert "What is the margin outlook" in all_text  # Jane's turn present
+    assert "margins to expand on BaaS" in all_text  # John's turn packed in too
     # Every chunk carries a 1536-dim embedding from the provider.
     assert all(len(list(r.embedding)) == 1536 for r in rows)
 

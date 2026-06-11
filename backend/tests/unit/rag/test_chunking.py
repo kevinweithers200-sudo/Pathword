@@ -24,7 +24,9 @@ import pytest
 
 from app.rag.chunking import (
     CHUNK_MAX_TOKENS,
+    CHUNK_MIN_TOKENS,
     CHUNK_OVERLAP_TOKENS,
+    CHUNK_TARGET_TOKENS,
     EARNINGS_CALL,
     PREAMBLE_SECTION_PATH,
     REGULATORY_ANNOUNCEMENT,
@@ -463,49 +465,63 @@ def test_earnings_call_section_paths_track_headings_generic() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_earnings_call_splits_on_speaker_turn() -> None:
-    """``doc_type=earnings_call`` splits each section by speaker turn (§6.1.3).
+def test_earnings_call_detects_speaker_turns_and_labels_by_leading_speaker() -> None:
+    """``doc_type=earnings_call`` *detects* speaker turns and labels each chunk by
+    its LEADING speaker (§6.1.3, greedy cross-unit packing — architect's resolution).
 
-    Each ``**{Name} — {Role}:**`` turn becomes its own chunk (turns here are short
-    and each speaker appears once consecutively), the speaker label is appended to
-    ``section_path``, and a chunk never mixes two different speakers' bold lines.
+    Turns are detected (for section_path labelling + the no-split guarantee) but
+    consecutive short turns pack together toward the 512 target ACROSS speakers, so a
+    chunk's ``section_path`` leaf is the first speaker packed into it. The leading
+    speaker's ``**Name — Role:**`` bold line must appear at the head of its chunk.
     """
     doc = _load_mock("2026-05-04_earnings_call_chime_chime-q2-2026-earnings-call.json")
     title = str(doc["title"])
     chunks = chunk_markdown(str(doc["body_markdown"]), title=title, doc_type=EARNINGS_CALL)
     paths = {c.section_path for c in chunks}
 
-    # Speaker label is appended under the heading (Prepared Remarks / Q&A).
-    assert (
-        "Chime Q2 2026 Earnings Call > Prepared Remarks > Lena Sandoval — Chief Executive Officer"
-        in paths
-    )  # noqa: E501
+    # The leading speaker of each heading section labels its chunk's section_path.
+    prepared_lead = "Chime Q2 2026 Earnings Call > Prepared Remarks > Elena Whitfield — Head of Investor Relations"  # noqa: E501
+    assert prepared_lead in paths
     assert "Chime Q2 2026 Earnings Call > Q&A > Maya Reyes — Sequoia Lane Advisors" in paths
-    # Every chunk's path roots at the H1 title and names exactly one speaker.
+    # Every chunk's path roots at the H1 title and names the LEADING speaker.
     assert all(p.startswith(title) for p in paths), paths
 
-    # A chunk must not span two DISTINCT speaker bold-lines (one speaker per chunk).
+    # Greedy packing: short turns pack ACROSS speakers, so a chunk may legitimately
+    # contain several speakers' bold lines (this is the §6.1.4 anti-fragmentation
+    # win). The speaker named in the section_path is the LEADING (first) speaker,
+    # whose bold line opens the chunk.
     speaker_line = re.compile(r"^\*\*([^*\n]+?):\*\*", re.MULTILINE)
-    for c in chunks:
-        speakers = set(speaker_line.findall(c.text))
-        assert len(speakers) <= 1, (c.chunk_index, speakers)
-
-    # The speaker named in the section_path matches the speaker inside the chunk.
     for c in chunks:
         leaf = c.section_path.split(" > ")[-1]
         if " — " in leaf:  # a speaker-labelled chunk
-            assert f"**{leaf}:**" in c.text, (c.chunk_index, leaf)
+            speakers = speaker_line.findall(c.text)
+            assert speakers, (c.chunk_index, "no speaker bold-line in a labelled chunk")
+            # The leading speaker labels the chunk and opens it (first bold line).
+            assert speakers[0] == leaf, (c.chunk_index, speakers[0], leaf)
+            assert c.text.lstrip().startswith(f"**{leaf}:**"), (c.chunk_index, leaf)
 
-    # More chunks than the generic 2-heading split (one per speaker turn).
+    # Packed (not fragmented): the per-doc_type path yields NO MORE chunks than the
+    # generic heading split, and packs the tiny per-turn chunks the strict rule used
+    # to emit (§6.1.4 — strict per-speaker packing fragmented into many tiny chunks).
     generic = chunk_markdown(str(doc["body_markdown"]), title=title)
-    assert len(chunks) > len(generic)
+    assert len(chunks) <= len(generic), (len(chunks), len(generic))
+    # And the chunks are substantial, not sub-floor fragments.
+    assert all(c.token_count >= CHUNK_MIN_TOKENS for c in chunks), [
+        (c.chunk_index, c.token_count) for c in chunks
+    ]
     for c in chunks:
         assert c.token_count <= CHUNK_MAX_TOKENS
 
 
-def test_earnings_call_same_speaker_runs_pack_together() -> None:
-    """Consecutive turns by the SAME speaker pack into one chunk; a different
-    speaker starts a fresh chunk (§6.1.3 — short same-speaker turns may pack)."""
+def test_earnings_call_short_turns_pack_across_speakers() -> None:
+    """Consecutive SHORT turns pack into one chunk ACROSS speakers (§6.1.3, greedy
+    cross-unit packing — architect's resolution of the §6.1.3-vs-step-3 tension).
+
+    The strict pre-fix rule emitted a separate chunk per speaker, fragmenting short
+    alternating Q&A into tiny sub-floor chunks (the §6.1.4 failure). Now short
+    consecutive turns — even different speakers — pack together toward the 512
+    target, and the chunk's section_path reflects its LEADING speaker.
+    """
     body = (
         "# Call\n\n"
         "## Q&A\n\n"
@@ -514,22 +530,92 @@ def test_earnings_call_same_speaker_runs_pack_together() -> None:
         "**John Doe — CFO:** Thanks Jane, here is the answer to both.\n"
     )
     chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
-    jane = [c for c in chunks if c.section_path.endswith("Jane Roe — Analyst")]
-    john = [c for c in chunks if c.section_path.endswith("John Doe — CFO")]
-    # Jane's two consecutive short turns pack into ONE chunk (same speaker).
-    assert len(jane) == 1, [c.text for c in jane]
-    assert "First short question" in jane[0].text
-    assert "quick follow-up" in jane[0].text
-    # John is a distinct speaker → a separate chunk.
-    assert len(john) == 1
-    assert "John Doe" not in jane[0].text
+    qa = [c for c in chunks if "Q&A" in c.section_path]
+    # All three short turns pack into ONE chunk (their summed tokens are < target).
+    assert len(qa) == 1, [c.text for c in qa]
+    packed = qa[0]
+    assert "First short question" in packed.text
+    assert "quick follow-up" in packed.text
+    assert "Thanks Jane" in packed.text  # John's turn packed in too (cross-speaker)
+    # The chunk is labelled by its LEADING speaker (the first turn packed in).
+    assert packed.section_path == "Call > Q&A > Jane Roe — Analyst"
+    assert packed.token_count <= CHUNK_TARGET_TOKENS
 
 
-def test_earnings_call_preamble_without_speaker_falls_back() -> None:
-    """A section with no speaker markers falls back to the generic paragraph split.
+def test_earnings_call_packs_to_ceiling_then_boundaries() -> None:
+    """Greedy packing only forces a NEW chunk at the token ceiling, never merely on
+    a speaker change (§6.1.3 architect's resolution).
 
-    The earnings_call splitter must not drop content that precedes the first
-    ``**Speaker:**`` line (e.g. a disclaimer paragraph under a heading).
+    Many medium turns by alternating speakers pack until the next turn would exceed
+    the 512 target; only then does a fresh chunk open. No chunk exceeds the 640
+    ceiling, and each packed chunk holds several distinct speakers (proving the
+    boundary is token-driven, not speaker-driven).
+    """
+    speaker_line = re.compile(r"^\*\*([^*\n]+?):\*\*", re.MULTILINE)
+    # ~70-token turns; alternating speakers; enough to overflow one 512 chunk.
+    turn = " ".join(f"detail{i} about quarterly fraud-detection metrics here" for i in range(10))
+    speakers = ["Ana Ruiz — Analyst", "Ben Cho — CFO", "Cara Lin — CEO", "Dev Patel — Analyst"]
+    body_lines = ["# Call\n", "## Q&A\n"]
+    for i in range(12):
+        body_lines.append(f"**{speakers[i % len(speakers)]}:** {turn}\n")
+    body = "\n".join(body_lines)
+
+    chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
+    qa = [c for c in chunks if "Q&A" in c.section_path]
+    # 12 × ~70 tokens ≈ 840 tokens of content → must span >1 chunk at the target.
+    assert len(qa) >= 2, [c.token_count for c in qa]
+    for c in qa:
+        assert c.token_count <= CHUNK_MAX_TOKENS, c.token_count
+    # At least one packed chunk mixes multiple speakers (boundary is token-driven).
+    assert any(len(set(speaker_line.findall(c.text))) >= 2 for c in qa), [
+        sorted(set(speaker_line.findall(c.text))) for c in qa
+    ]
+    # Each chunk is labelled by its leading speaker (a real speaker, not blank).
+    for c in qa:
+        leaf = c.section_path.split(" > ")[-1]
+        assert " — " in leaf, leaf
+
+
+def test_earnings_call_single_long_turn_is_attributable() -> None:
+    """A chunk holding ONE substantive (> floor) turn is attributable to exactly
+    that speaker (§6.1.3's core invariant for the common long-turn case).
+
+    When a single turn is long enough to fill its own chunk (it alone exceeds the
+    target before another turn can pack in), that chunk names that one speaker and
+    contains only that speaker's bold line.
+    """
+    speaker_line = re.compile(r"^\*\*([^*\n]+?):\*\*", re.MULTILINE)
+    # A turn between the 512 target and the 640 ceiling fills exactly one chunk: it
+    # alone overflows the target (so the following short turn cannot pack in) but
+    # fits the ceiling (so it is not force-split).
+    long_turn = " ".join(
+        f"This is sentence {i} of a substantive monologue with ample filler words."
+        for i in range(40)
+    )
+    assert CHUNK_TARGET_TOKENS < count_tokens(long_turn) < CHUNK_MAX_TOKENS
+    body = (
+        "# Call\n\n"
+        "## Prepared Remarks\n\n"
+        f"**Olivia Moreau — CFO:** {long_turn}\n\n"
+        "**Sam Park — Analyst:** A short closing question.\n"
+    )
+    chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
+    olivia = [c for c in chunks if c.section_path.endswith("Olivia Moreau — CFO")]
+    assert len(olivia) == 1, [c.section_path for c in olivia]
+    c = olivia[0]
+    # The long turn fills its own chunk: only Olivia's bold line, attributable to her.
+    assert set(speaker_line.findall(c.text)) == {"Olivia Moreau — CFO"}, c.text[:200]
+    assert c.token_count >= CHUNK_MIN_TOKENS
+
+
+def test_earnings_call_preamble_without_speaker_is_kept() -> None:
+    """Lead-in text before the first ``**Speaker:**`` line is never dropped.
+
+    A disclaimer paragraph under a heading (no speaker marker) becomes an unlabelled
+    leading unit; with greedy packing it packs together with the following speaker
+    turn into one chunk. Because the unlabelled lead-in OPENS the chunk, the chunk's
+    section_path is the bare heading (its leading unit has no speaker suffix), and
+    BOTH the disclaimer and the speaker's text are present.
     """
     body = (
         "# Call\n\n"
@@ -539,16 +625,22 @@ def test_earnings_call_preamble_without_speaker_falls_back() -> None:
     )
     chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
     all_text = "\n".join(c.text for c in chunks)
-    assert "All figures are illustrative" in all_text
-    assert any(c.section_path.endswith("Lena Sandoval — Chief Executive Officer") for c in chunks)
+    assert "All figures are illustrative" in all_text  # lead-in not dropped
+    assert "We had a strong quarter" in all_text  # speaker turn captured
+    # The lead-in + turn pack into one chunk under the bare heading (leading unit
+    # is the unlabelled disclaimer, so no speaker suffix on the chunk's path).
+    assert any(c.section_path == "Call > Prepared Remarks" for c in chunks), [
+        c.section_path for c in chunks
+    ]
 
 
-def test_regulatory_splits_on_numbered_clause() -> None:
-    """``doc_type=regulatory_announcement`` splits nested ``N.M.`` sub-clauses (§6.1.3).
+def test_regulatory_short_clauses_pack_together() -> None:
+    """``doc_type=regulatory_announcement`` *detects* nested ``N.M.`` sub-clauses but
+    PACKS short consecutive clauses together (§6.1.3, greedy cross-unit packing).
 
     The corpus's ``## 3. Requirements`` body holds ``3.1`` and ``3.2`` as separate
-    numbered lines; each becomes a distinct unit with the clause number appended to
-    ``section_path`` (the §6.1.2 ``... > 3. Requirements > 3.1`` form).
+    numbered lines. The strict pre-fix rule put each in its own (tiny) chunk; now they
+    pack into one chunk toward the 512 target, labelled by the LEADING clause (3.1).
     """
     doc = _load_mock(
         "2026-03-10_regulatory_announcement_cfpb_regulators-approve-industry-s-expanded-banking.json"
@@ -559,16 +651,17 @@ def test_regulatory_splits_on_numbered_clause() -> None:
     )
     paths = {c.section_path for c in chunks}
 
-    # The nested sub-clauses get their clause number appended under the ## heading.
+    # 3.1 and 3.2 are both short → they PACK into ONE chunk, labelled by 3.1 (the
+    # leading clause). The 3.2-suffixed standalone chunk no longer exists.
     assert f"{title} > 3. Requirements > 3.1" in paths
-    assert f"{title} > 3. Requirements > 3.2" in paths
-
-    # 3.1 and 3.2 land in DIFFERENT chunks (each clause is its own atomic unit).
-    c31 = next(c for c in chunks if c.section_path.endswith("> 3.1"))
-    c32 = next(c for c in chunks if c.section_path.endswith("> 3.2"))
-    assert c31.chunk_index != c32.chunk_index
-    assert "graph-based detection" in c31.text  # 3.1's distinctive text
-    assert "graph-based detection" not in c32.text
+    assert f"{title} > 3. Requirements > 3.2" not in paths
+    req = [c for c in chunks if c.section_path.startswith(f"{title} > 3. Requirements")]
+    assert len(req) == 1, [c.section_path for c in req]
+    packed = req[0]
+    assert packed.section_path == f"{title} > 3. Requirements > 3.1"
+    # Both clauses' distinctive text live in the single packed chunk.
+    assert "graph-based detection" in packed.text  # 3.1's text
+    assert "remediate" in packed.text  # 3.2's text
 
     # Top-level ## N. headings are still present (the heading split is preserved).
     assert f"{title} > 1. Purpose and Scope" in paths
@@ -576,6 +669,26 @@ def test_regulatory_splits_on_numbered_clause() -> None:
     for c in chunks:
         assert c.token_count <= CHUNK_MAX_TOKENS
         assert c.token_count > 0
+
+
+def test_regulatory_oversize_clause_force_splits_under_ceiling() -> None:
+    """A single numbered clause > 640 tokens is force-split, each piece ≤ ceiling and
+    every piece keeps that clause's section_path (§6.1.3 step-4 carve-out).
+
+    The no-SPLIT guarantee yields to the hard ceiling only for a clause that ALONE
+    exceeds 640 tokens; the clause number still labels each resulting piece.
+    """
+    long_clause = " ".join(
+        f"This is requirement sentence {i} with ample filler words to accumulate tokens."
+        for i in range(120)
+    )
+    assert count_tokens(long_clause) > CHUNK_MAX_TOKENS  # precondition: oversize clause
+    body = f"# Rule\n\n## 5. Controls\n\n5.1. {long_clause}\n"
+    chunks = chunk_markdown(body, title="Rule", doc_type=REGULATORY_ANNOUNCEMENT)
+    clause_chunks = [c for c in chunks if c.section_path.endswith("> 5.1")]
+    assert len(clause_chunks) >= 2, [c.section_path for c in chunks]
+    for c in clause_chunks:
+        assert c.token_count <= CHUNK_MAX_TOKENS, c.token_count
 
 
 def test_regulatory_section_without_numbering_falls_back() -> None:
