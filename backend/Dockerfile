@@ -6,7 +6,7 @@
 FROM python:3.12-slim AS builder
 
 # Bring in the uv binary from its official image.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.19 /uv /uvx /bin/
 
 WORKDIR /app
 
@@ -36,12 +36,18 @@ RUN apt-get update \
 
 # Bring in the uv binary so that `uv run alembic ...` and
 # `uv run python -m scripts.seed` work inside the container (§P1.8).
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.19 /uv /uvx /bin/
 
 WORKDIR /app
 
+# ---------------------------------------------------------------------------
+# Non-root user (§13.6 container hygiene)
+# Must be created before COPY --chown=app:app so the name resolves.
+# ---------------------------------------------------------------------------
+RUN useradd --create-home --shell /bin/bash app
+
 # Copy the pre-built venv from the builder stage.
-COPY --from=builder /app/.venv /app/.venv
+COPY --chown=app:app --from=builder /app/.venv /app/.venv
 
 # ---------------------------------------------------------------------------
 # Runtime environment
@@ -54,22 +60,17 @@ ENV UV_NO_SYNC=1 \
     PATH="/app/.venv/bin:$PATH"
 
 # uv run needs the project manifest to resolve the venv path.
-COPY backend/pyproject.toml backend/uv.lock ./
+# uv.lock is omitted — UV_NO_SYNC=1 means it is dead weight at runtime.
+COPY --chown=app:app backend/pyproject.toml ./
 
 # Application source
-COPY backend/app ./app
-COPY backend/alembic ./alembic
-COPY backend/alembic.ini ./alembic.ini
+COPY --chown=app:app backend/app ./app
+COPY --chown=app:app backend/alembic ./alembic
+COPY --chown=app:app backend/alembic.ini ./alembic.ini
 
 # scripts/ lives at repo root; copy into /app/scripts so that
 #   uv run python -m scripts.seed   works in-container (§P1.8 review note).
-COPY scripts ./scripts
-
-# ---------------------------------------------------------------------------
-# Non-root user (§13.6 container hygiene)
-# ---------------------------------------------------------------------------
-RUN useradd --create-home --shell /bin/bash app \
- && chown -R app:app /app
+COPY --chown=app:app scripts ./scripts
 
 USER app
 

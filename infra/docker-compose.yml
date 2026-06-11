@@ -81,6 +81,10 @@ services:
         condition: service_healthy
     networks:
       - pathword_net
+    # /api/v1/health returns 503 when db/redis are degraded or migrations are
+    # behind, so the container reports unhealthy on dependency blips — this is
+    # intentional (plan §7 forbids a separate /healthz; nothing depends_on
+    # backend health yet; revisit if something does).
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/v1/health"]
       interval: 10s
