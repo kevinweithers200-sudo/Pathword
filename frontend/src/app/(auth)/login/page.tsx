@@ -32,14 +32,10 @@ export default function LoginPage() {
     try {
       // 1. Exchange credentials for the token pair (§8.6 direct browser call).
       const tokens = await login(email, password);
-      // 2. Seed the access token so getCurrentUser() carries the bearer header.
-      setSession({
-        user: { id: "", email, fullName: "", role: "" },
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-      });
-      // 3. Resolve the full profile, then store the real session.
-      const me = await getCurrentUser();
+      // 2. Fetch the full profile using the just-received token directly —
+      //    no store write yet, so there is no ghost-session window.
+      const me = await getCurrentUser(tokens.accessToken);
+      // 3. Atomically commit the complete session in a single store write.
       setSession({
         user: {
           id: me.id,
@@ -52,7 +48,7 @@ export default function LoginPage() {
       });
       router.push("/dashboard");
     } catch (err) {
-      // Roll back any partial session and surface the backend message.
+      // Surface the backend message; no store state to roll back.
       useAuthStore.getState().clearSession();
       if (err instanceof ApiClientError) {
         setError(err.message);

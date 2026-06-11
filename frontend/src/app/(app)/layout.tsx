@@ -32,7 +32,13 @@ export default function AppLayout({
   }, [accessToken, router]);
 
   if (!accessToken) {
-    return null;
+    // All authed routes inherit this layout, so this placeholder is shown
+    // briefly on any unauthenticated visit before the redirect fires.
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+        Loading…
+      </div>
+    );
   }
 
   return <>{children}</>;

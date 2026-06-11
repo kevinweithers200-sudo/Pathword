@@ -108,8 +108,10 @@ services:
     restart: unless-stopped
     ports:
       - "3000:3000"
-    environment:
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+    # NEXT_PUBLIC_* variables are inlined into the JS bundle at build time by
+    # Next.js and cannot be overridden at container runtime — the build-arg
+    # above is the correct injection point; a runtime environment entry here
+    # would be a no-op and is intentionally omitted.
     depends_on:
       backend:
         condition: service_healthy
