@@ -48,8 +48,8 @@ export default function LoginPage() {
       });
       router.push("/dashboard");
     } catch (err) {
-      // Surface the backend message; no store state to roll back.
-      useAuthStore.getState().clearSession();
+      // Surface the backend message; setSession only runs after full success,
+      // so there is no store state to roll back here.
       if (err instanceof ApiClientError) {
         setError(err.message);
       } else {
