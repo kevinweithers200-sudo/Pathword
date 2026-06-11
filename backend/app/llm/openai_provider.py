@@ -358,13 +358,16 @@ class OpenAIProvider(LLMProvider):
                 if delta:
                     accumulated.append(delta)
                     yield delta
-            # Empty/whitespace-only stream guard (mirrors the ``complete()`` empty-
-            # content guard). A reasoning model can spend the WHOLE budget on hidden
-            # reasoning and emit zero visible content — for the streamed grounded
-            # generation an empty answer marked "verified" is worse than a loud
-            # failure, so surface it as a terminal error regardless of finish_reason
-            # (empty+length OR empty+stop are both model failures here). The ``finally``
-            # below still records the ``llm_calls`` row for the spent tokens.
+            # Empty/whitespace-only stream guard. Stricter than ``complete()``'s
+            # guard: ``complete()`` only fails on ``finish_reason=length`` and returns
+            # "" for an empty+stop completion, whereas here — for the streamed grounded
+            # generation — an empty answer is a model failure on ANY finish_reason
+            # (empty+length OR empty+stop), because an empty grounded answer must never
+            # reach the agent as a silent success (it would ship marked "verified"). A
+            # reasoning model can spend the WHOLE budget on hidden reasoning and emit
+            # zero visible content, so surface it as a terminal error regardless of
+            # finish_reason. The ``finally`` below still records the ``llm_calls`` row
+            # for the spent tokens.
             if not "".join(accumulated).strip():
                 completion_tokens = self._usage_tokens(usage)[1]
                 _logger.warning(

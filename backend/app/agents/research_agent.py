@@ -624,22 +624,24 @@ async def _generate_impl(
     raw = "".join(chunks)
     answer, quotes = _parse_answer_and_quotes(raw)
     # Backstop (provider-agnostic): NEVER finalize an empty answer. If no visible
-    # answer survived (the model spent its budget on hidden reasoning and emitted no
-    # content, finish_reason=length, or only a QUOTES trailer), fail FAST as a terminal
+    # answer survived — whether the model emitted no content at all (e.g. it spent its
+    # budget on hidden reasoning) or emitted only a QUOTES trailer with no prose (so
+    # ``_parse_answer_and_quotes`` returns ``answer=""``) — fail FAST as a terminal
     # upstream error rather than shipping an empty answer marked "verified" or lying
-    # with the refusal phrase. The rerank grade gate (≥2) already passed here, so
-    # monitored sources DO exist — "Not found in monitored sources." would be false; an
-    # empty generation is an upstream MODEL failure. LLMTerminalError → run_research's
-    # except → SSE ``error`` event (LLM_UPSTREAM_ERROR via _error_code), no retry storm.
-    # This also catches the FakeLLMProvider empty-completion case (the fake does not
-    # raise at provider level) and is defense-in-depth for the real provider's own
-    # empty-stream guard. Because empty now always raises BEFORE _finalize/_verify, every
-    # finalized turn has a real non-empty answer, so their hardcoded finish_reason="stop"
-    # is truthful.
+    # with the refusal phrase. We have no access to ``finish_reason`` here, so this is
+    # deliberately finish_reason-agnostic. The rerank grade gate (≥2) already passed
+    # here, so monitored sources DO exist — "Not found in monitored sources." would be
+    # false; an empty generation is an upstream MODEL failure. LLMTerminalError →
+    # run_research's except → SSE ``error`` event (LLM_UPSTREAM_ERROR via _error_code),
+    # no retry storm. This also catches the FakeLLMProvider empty-completion case (the
+    # fake does not raise at provider level) and is defense-in-depth for the real
+    # provider's own empty-stream guard. Because empty now always raises BEFORE
+    # _finalize/_verify, every finalized turn has a real non-empty answer, so their
+    # hardcoded finish_reason="stop" is truthful.
     if not answer.strip():
         raise LLMTerminalError(
-            "generate_with_citations produced an empty answer (finish_reason exhausted "
-            f"on reasoning) — agent={AGENT_NAME} node=generate_with_citations"
+            "generate_with_citations produced no visible answer (empty generation or "
+            f"quotes-trailer-only) — agent={AGENT_NAME} node=generate_with_citations"
         )
     # ``regen_count`` is NOT touched here — it counts *repairs* (§4.2 single bounded
     # repair) and is incremented by verify_citations when it requests one, so the
