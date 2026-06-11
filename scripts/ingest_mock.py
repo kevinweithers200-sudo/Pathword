@@ -5,19 +5,50 @@ Usage
 Validate only (no DB writes, no OpenAI):
     uv run python scripts/ingest_mock.py --validate-only
 
-Full ingest (P2.9 — not yet implemented):
+Full ingest (P2.9 — drives the real pipeline through the admin API):
     uv run python scripts/ingest_mock.py
+
+Full ingest mode triggers ONE ingestion run for the seeded ``Mock Fixture Feed``
+source via the admin API (the same §7.8.1 path the demo curl uses), then TAILS
+the run's status (``GET /admin/ingestion/runs/{id}``) until it reaches a terminal
+state, printing progress as documents move through the LangGraph pipeline. It
+ends with the canonical line::
+
+    Run complete: {processed} processed, {failed} failed
+
+and exits 0 iff ``processed == 150`` and ``failed == 0``.
+
+Watermark note (P2.9)
+---------------------
+The worker computes an incremental ``since`` watermark from the most recent
+COMPLETED run for the source. P2.7/P2.8 smoke runs leave completed (zero-doc)
+rows whose ``finished_at`` is *after* the whole mock corpus's ``published_at``
+window (2025-12-10 → 2026-06-10), so a DEFAULT trigger would discover zero new
+documents. To make the full-corpus ingest deterministic regardless of prior
+runs, the trigger passes an explicit ``since`` floor BEFORE the corpus window
+(plus ``limit=150``), forcing a full backfill. Re-ingest stays idempotent: the
+worker dedupes on ``documents.content_hash``, so already-processed docs are
+skipped (counted in ``stats.skipped_duplicates``) rather than reprocessed.
 
 Options
 -------
---validate-only     Check every mock record against the Pydantic schema and
-                    the manifest checksums.  Exits 0 on success, nonzero on
-                    any failure.
---mock-dir PATH     Directory containing mock JSON files.
-                    Default: data/mock
+--validate-only       Check every mock record against the Pydantic schema and the
+                      manifest checksums. No DB writes or OpenAI calls. Exits 0 on
+                      success, nonzero on any failure. (P2.2 behaviour, unchanged.)
+--validate-first      Run validation BEFORE triggering the ingest (full-ingest
+                      path only). Aborts the run if validation fails.
+--mock-dir PATH       Directory containing mock JSON files (validation only).
+                      Default: data/mock
+--api-base URL        Admin API base. Default: http://localhost:8000/api/v1
+                      (in-container use http://backend:8000/api/v1).
+--poll-interval SECS  Seconds between status polls. Default: 5.0
+--deadline SECS       Overall wall-clock budget before giving up and printing the
+                      stuck state. Default: 1800 (30 min; NFR-4 targets ≤20 min).
+--expected-count N    Number of docs expected processed for a clean exit.
+                      Default: 150.
 
-Running inside the backend container:
-    python -m scripts.ingest_mock --validate-only
+Running inside the backend/worker container:
+    python -m scripts.ingest_mock --api-base http://backend:8000/api/v1
 """
 
 from __future__ import annotations
@@ -26,7 +57,11 @@ import argparse
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
+from typing import Any
+
+import httpx
 
 # ---------------------------------------------------------------------------
 # Make the backend package importable when running from the repo root.
@@ -44,9 +79,33 @@ from app.schemas.mock_document import MockDocument  # noqa: E402
 
 _EXCLUDE = frozenset({"manifest.json", "GROUND_TRUTH.json"})
 
+# Demo admin credentials (seeded by scripts/seed.py — §5.9).
+_ADMIN_EMAIL = "admin@pathword.local"
+_ADMIN_PASSWORD = "Pathword!Demo1"  # noqa: S105 — demo seed credential, not a secret
+
+# Default admin API base (host run). In-container pass http://backend:8000/api/v1.
+_DEFAULT_API_BASE = "http://localhost:8000/api/v1"
+
+# The full mock corpus size (press_release=50, news_article=40,
+# regulatory_announcement=20, earnings_call=15, product_launch=25).
+_EXPECTED_COUNT = 150
+
+# A ``since`` floor strictly BEFORE the mock corpus window start (2025-12-10).
+# Passing this on the trigger forces a full backfill regardless of any prior
+# completed run's watermark (see the module docstring's "Watermark note").
+_FULL_BACKFILL_SINCE = "2025-01-01T00:00:00Z"
+
+# Run statuses the worker considers terminal (§7.8.2: running → completed|failed;
+# ``completed`` is terminal even when docs_failed > 0).
+_TERMINAL_STATUSES = frozenset({"completed", "failed"})
+
+# HTTP timeouts: login/trigger are quick; polling is a short GET. Keep them snug
+# so a hung backend surfaces fast rather than blocking the poll loop.
+_HTTP_TIMEOUT = httpx.Timeout(30.0)
+
 
 # ---------------------------------------------------------------------------
-# Helpers
+# Validation mode (P2.2 — unchanged)
 # ---------------------------------------------------------------------------
 
 
@@ -78,9 +137,7 @@ def _validate_mode(mock_dir: Path) -> None:
     # 2. Collect doc files on disk
     # ------------------------------------------------------------------
     disk_filenames: set[str] = {
-        p.name
-        for p in mock_dir.glob("*.json")
-        if p.name not in _EXCLUDE
+        p.name for p in mock_dir.glob("*.json") if p.name not in _EXCLUDE
     }
 
     # ------------------------------------------------------------------
@@ -154,6 +211,226 @@ def _validate_mode(mock_dir: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Full-ingest mode (P2.9) — admin-API trigger + tail.
+# ---------------------------------------------------------------------------
+
+
+def _login(client: httpx.Client, api_base: str) -> str:
+    """Log in as the demo admin and return the bearer access token (§7.2)."""
+    resp = client.post(
+        f"{api_base}/auth/login",
+        json={"email": _ADMIN_EMAIL, "password": _ADMIN_PASSWORD},
+    )
+    if resp.status_code != 200:
+        raise SystemExit(
+            f"ERROR: admin login failed ({resp.status_code}) at {api_base}/auth/login: "
+            f"{resp.text[:300]}\n"
+            "Is the backend up and seeded? Try `just seed`."
+        )
+    token = resp.json().get("accessToken")
+    if not token:
+        raise SystemExit(f"ERROR: login response had no accessToken: {resp.text[:300]}")
+    return str(token)
+
+
+def _trigger_run(
+    client: httpx.Client, api_base: str, token: str, *, limit: int, since: str
+) -> str:
+    """Trigger one mock ingestion run; return its runId.
+
+    On ``409 DUPLICATE_RESOURCE`` (a run is already ``running`` for the source),
+    ADOPT the active run from ``details.activeRunId`` and tail it instead of
+    failing — the §7.8.1 active-run guard is informative here, not fatal, because
+    the goal is "drive the corpus to terminal", and an already-running run is
+    already doing that work.
+    """
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = client.post(
+        f"{api_base}/admin/ingestion/runs",
+        headers=headers,
+        json={"connector": "mock", "limit": limit, "since": since},
+    )
+
+    if resp.status_code == 202:
+        run_id = str(resp.json()["id"])
+        print(
+            f"Triggered ingestion run {run_id} "
+            f"(connector=mock, limit={limit}, since={since}).",
+            flush=True,
+        )
+        return run_id
+
+    if resp.status_code == 409:
+        body = resp.json()
+        active = (body.get("error", {}).get("details") or {}).get("activeRunId")
+        if active:
+            print(
+                f"A run is already in progress ({active}); adopting and tailing it "
+                "instead of starting a new one.",
+                flush=True,
+            )
+            return str(active)
+        raise SystemExit(
+            f"ERROR: 409 from trigger but no activeRunId in details: {resp.text[:300]}"
+        )
+
+    raise SystemExit(
+        f"ERROR: trigger failed ({resp.status_code}) at "
+        f"{api_base}/admin/ingestion/runs: {resp.text[:300]}"
+    )
+
+
+def _get_run(
+    client: httpx.Client, api_base: str, token: str, run_id: str
+) -> dict[str, Any] | None:
+    """Fetch one run's status payload (§7.8.2 ``GET /admin/ingestion/runs/{id}``).
+
+    Returns ``None`` when the access token has expired (HTTP 401) so the caller
+    can transparently re-login and retry — the access-token TTL is 30 min and a
+    long full-corpus run could outlive it, so an expiry mid-tail must not abort.
+    Any other non-200 is a hard error.
+    """
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = client.get(f"{api_base}/admin/ingestion/runs/{run_id}", headers=headers)
+    if resp.status_code == 401:
+        return None
+    if resp.status_code != 200:
+        raise SystemExit(
+            f"ERROR: status poll failed ({resp.status_code}) for run {run_id}: "
+            f"{resp.text[:300]}"
+        )
+    return resp.json()
+
+
+def _progress_line(run: dict[str, Any], elapsed: float) -> str:
+    """A single human-readable progress line from a run payload."""
+    discovered = run.get("docsDiscovered", 0)
+    ingested = run.get("docsIngested", 0)
+    failed = run.get("docsFailed", 0)
+    status = run.get("status", "?")
+    stats = run.get("stats") or {}
+    skipped = stats.get("skipped_duplicates", 0)
+    degraded = stats.get("enrichment_degraded_docs", 0)
+    extra = ""
+    if skipped:
+        extra += f" skipped_dup={skipped}"
+    if degraded:
+        extra += f" degraded={degraded}"
+    return (
+        f"[{elapsed:6.1f}s] status={status:<9} "
+        f"discovered={discovered:<3} ingested={ingested:<3} failed={failed:<3}{extra}"
+    )
+
+
+def _full_ingest(
+    api_base: str,
+    *,
+    poll_interval: float,
+    deadline_s: float,
+    expected_count: int,
+) -> None:
+    """Trigger one mock ingestion run and tail it to terminal, then summarize.
+
+    Exits 0 iff ``docsIngested == expected_count`` AND ``docsFailed == 0`` at the
+    terminal status; otherwise exits nonzero with a clear message.
+    """
+    start = time.monotonic()
+    with httpx.Client(timeout=_HTTP_TIMEOUT) as client:
+        token = _login(client, api_base)
+        run_id = _trigger_run(
+            client,
+            api_base,
+            token,
+            limit=expected_count,
+            since=_FULL_BACKFILL_SINCE,
+        )
+
+        # ---- Tail the run until terminal or deadline ----
+        last_line = ""
+        run: dict[str, Any] = {}
+        while True:
+            polled = _get_run(client, api_base, token, run_id)
+            if polled is None:
+                # Access token expired mid-run (30-min TTL); re-login and retry.
+                token = _login(client, api_base)
+                continue
+            run = polled
+            elapsed = time.monotonic() - start
+            line = _progress_line(run, elapsed)
+            # Only reprint when something changed (keeps the tail readable).
+            if line[8:] != last_line[8:]:  # compare ignoring the elapsed prefix
+                print(line, flush=True)
+                last_line = line
+
+            status = run.get("status", "")
+            if status in _TERMINAL_STATUSES:
+                break
+
+            if elapsed > deadline_s:
+                print(
+                    f"\nDEADLINE: run {run_id} did not reach a terminal status within "
+                    f"{deadline_s:.0f}s. Last observed state:",
+                    file=sys.stderr,
+                )
+                print(f"  {line.strip()}", file=sys.stderr)
+                print(
+                    "  The worker self-heals per-document timeouts, so a stuck run is "
+                    "unexpected — check `docker compose logs worker`.",
+                    file=sys.stderr,
+                )
+                _print_final(run, expected_count, deadlined=True)
+                return
+
+            time.sleep(poll_interval)
+
+    _print_final(run, expected_count, deadlined=False)
+
+
+def _print_final(run: dict[str, Any], expected_count: int, *, deadlined: bool) -> None:
+    """Print the canonical summary line and exit with the right code.
+
+    Final line is EXACTLY ``Run complete: {processed} processed, {failed} failed``
+    where ``processed = docsIngested`` and ``failed = docsFailed``. Exits 0 iff the
+    run is non-deadlined, ``processed == expected_count`` and ``failed == 0``.
+    """
+    processed = int(run.get("docsIngested", 0))
+    failed = int(run.get("docsFailed", 0))
+    status = run.get("status", "?")
+    error_detail = run.get("errorDetail")
+
+    # Surface any fan-out abort cause and the per-doc failures before the summary.
+    if status == "failed" and error_detail:
+        print(f"Run fan-out FAILED: {error_detail}", file=sys.stderr)
+    stats = run.get("stats") or {}
+    failed_docs = stats.get("failed_docs") or []
+    if failed_docs:
+        print(f"{len(failed_docs)} document(s) failed:", file=sys.stderr)
+        for entry in failed_docs[:10]:
+            print(
+                f"  - {entry.get('document_id')} @ {entry.get('stage')} "
+                f"[{entry.get('code')}]: {entry.get('message')}",
+                file=sys.stderr,
+            )
+        if len(failed_docs) > 10:
+            print(f"  ... and {len(failed_docs) - 10} more", file=sys.stderr)
+
+    # The canonical line (matched verbatim by the P2.9 verification).
+    print(f"Run complete: {processed} processed, {failed} failed", flush=True)
+
+    if deadlined:
+        sys.exit(1)
+    if processed == expected_count and failed == 0:
+        return
+    print(
+        f"FAILED: expected {expected_count} processed and 0 failed, "
+        f"got {processed} processed / {failed} failed (status={status}). "
+        "Re-running is idempotent (content_hash dedup) — failed docs reprocess.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -169,10 +446,38 @@ def main() -> None:
         "No DB writes or OpenAI calls are made.",
     )
     parser.add_argument(
+        "--validate-first",
+        action="store_true",
+        help="Run validation before triggering the ingest (full-ingest path only).",
+    )
+    parser.add_argument(
         "--mock-dir",
         type=Path,
         default=Path("data/mock"),
         help="Directory containing mock JSON files (default: data/mock).",
+    )
+    parser.add_argument(
+        "--api-base",
+        default=_DEFAULT_API_BASE,
+        help=f"Admin API base URL (default: {_DEFAULT_API_BASE}).",
+    )
+    parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=5.0,
+        help="Seconds between run-status polls (default: 5.0).",
+    )
+    parser.add_argument(
+        "--deadline",
+        type=float,
+        default=1800.0,
+        help="Overall wall-clock budget in seconds before giving up (default: 1800).",
+    )
+    parser.add_argument(
+        "--expected-count",
+        type=int,
+        default=_EXPECTED_COUNT,
+        help=f"Documents expected processed for a clean exit (default: {_EXPECTED_COUNT}).",
     )
     args = parser.parse_args()
 
@@ -180,17 +485,15 @@ def main() -> None:
         _validate_mode(args.mock_dir)
         return
 
-    # ------------------------------------------------------------------
-    # TODO (P2.9): Full ingest — enqueue docs into the processing pipeline.
-    # This requires the DB, Redis/ARQ queue, and optional OpenAI embeddings.
-    # Implement in task P2.9 alongside MockSourceConnector.
-    # ------------------------------------------------------------------
-    print(
-        "Full ingest mode is not yet implemented (planned for P2.9).\n"
-        "Run with --validate-only to validate mock records.",
-        file=sys.stderr,
+    if args.validate_first:
+        _validate_mode(args.mock_dir)
+
+    _full_ingest(
+        args.api_base,
+        poll_interval=args.poll_interval,
+        deadline_s=args.deadline,
+        expected_count=args.expected_count,
     )
-    sys.exit(1)
 
 
 if __name__ == "__main__":
