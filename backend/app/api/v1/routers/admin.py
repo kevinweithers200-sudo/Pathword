@@ -30,8 +30,8 @@ unauthenticated gets 401, both via the §7.1.2 envelope.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, select
@@ -52,11 +52,17 @@ from app.models.llm_call import LLMCall
 from app.models.source import Source
 from app.models.user import User
 from app.schemas.admin import (
+    AgentUsage,
+    DayUsage,
     IngestionRunAcceptedResponse,
     IngestionRunResponse,
     IngestionRunTriggerRequest,
     JobTriggeredResponse,
+    LlmUsageResponse,
+    ModelUsage,
+    UsageTotals,
 )
+from app.services.cost_service import compute_llm_usage
 
 router = APIRouter()
 
@@ -426,6 +432,69 @@ async def trigger_job(
         job_id=f"arq:{job.job_id}",
         job_name=job_name,
         enqueued_at=datetime.now(UTC),
+    )
+
+
+@router.get(
+    "/llm-usage",
+    response_model=LlmUsageResponse,
+    summary="LLM cost & usage aggregates (admin)",
+)
+async def llm_usage(
+    session: DbSession,
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: Annotated[datetime | None, Query(alias="to")] = None,
+    _admin: User = RequireAdmin,
+) -> LlmUsageResponse:
+    """Cost & usage rollups over ``llm_calls`` (§7.8.4 / FR-34).
+
+    ``from``/``to`` default to the trailing 30 days. Returns window totals plus
+    GROUP BY rollups by agent, by model, and by day (agent/model ordered by
+    spend desc; days ascending). No pagination — the aggregate is small.
+    """
+    to_dt = to or datetime.now(UTC)
+    from_dt = from_ or (to_dt - timedelta(days=30))
+    rollup = await compute_llm_usage(session, from_dt, to_dt)
+    t = rollup.totals
+    return LlmUsageResponse(
+        from_=from_dt,
+        to=to_dt,
+        totals=UsageTotals(
+            calls=t.calls,
+            prompt_tokens=t.prompt_tokens,
+            completion_tokens=t.completion_tokens,
+            cost_usd=t.cost_usd,
+        ),
+        by_agent=[
+            AgentUsage(
+                agent=b.key,
+                calls=b.calls,
+                prompt_tokens=b.prompt_tokens,
+                completion_tokens=b.completion_tokens,
+                cost_usd=b.cost_usd,
+            )
+            for b in rollup.by_agent
+        ],
+        by_model=[
+            ModelUsage(
+                model=b.key,
+                calls=b.calls,
+                prompt_tokens=b.prompt_tokens,
+                completion_tokens=b.completion_tokens,
+                cost_usd=b.cost_usd,
+            )
+            for b in rollup.by_model
+        ],
+        by_day=[
+            DayUsage(
+                day=b.key,
+                calls=b.calls,
+                prompt_tokens=b.prompt_tokens,
+                completion_tokens=b.completion_tokens,
+                cost_usd=b.cost_usd,
+            )
+            for b in rollup.by_day
+        ],
     )
 
 

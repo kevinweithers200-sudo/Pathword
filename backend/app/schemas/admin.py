@@ -86,3 +86,41 @@ class JobTriggeredResponse(ApiModel):
     job_id: str
     job_name: str
     enqueued_at: datetime
+
+
+class UsageTotals(ApiModel):
+    """Aggregate counters for a window or a single group (§7.8.4)."""
+
+    calls: int
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: float
+
+
+class AgentUsage(UsageTotals):
+    """One per-agent rollup row."""
+
+    agent: str
+
+
+class ModelUsage(UsageTotals):
+    """One per-model rollup row."""
+
+    model: str
+
+
+class DayUsage(UsageTotals):
+    """One per-day rollup row (``day`` is an ISO ``YYYY-MM-DD`` string)."""
+
+    day: str
+
+
+class LlmUsageResponse(ApiModel):
+    """``GET /admin/llm-usage`` — cost & usage aggregates over ``llm_calls`` (§7.8.4)."""
+
+    from_: datetime = Field(serialization_alias="from", validation_alias="from")
+    to: datetime
+    totals: UsageTotals
+    by_agent: list[AgentUsage]
+    by_model: list[ModelUsage]
+    by_day: list[DayUsage]
