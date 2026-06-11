@@ -24,12 +24,12 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Dark theme is the default (§8.7): `dark` class on <html>. A light toggle
-  // (ui-store.ts) arrives in a later phase.
+  // Dark theme is the default (§8.7), applied by ThemeProvider in Providers
+  // (attribute="class"). A light toggle (ui-store.ts) arrives in a later phase.
   return (
     <html
       lang="en"
-      className={`dark ${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="bg-background text-foreground min-h-full">
