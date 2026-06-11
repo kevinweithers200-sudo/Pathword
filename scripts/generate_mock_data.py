@@ -117,6 +117,23 @@ BASE_COUNTS: dict[str, int] = {
 WINDOW_START = datetime(2025, 12, 10, tzinfo=UTC)
 WINDOW_END = datetime(2026, 6, 10, tzinfo=UTC)
 
+# Planted spike definitions — used by both plan_specs() and
+# _planted_trend_meta() so the planned bounds are always in sync.
+PLANTED_SPIKES: list[dict] = [
+    {
+        "name": "ai_fraud_feb_mar_2026",
+        "topics": ["AI", "Fraud Detection"],
+        "lo": datetime(2026, 2, 1, tzinfo=UTC),
+        "hi": datetime(2026, 3, 31, 23, 59, 59, tzinfo=UTC),
+    },
+    {
+        "name": "embedded_baas_apr_may_2026",
+        "topics": ["Embedded Finance", "BaaS"],
+        "lo": datetime(2026, 4, 1, tzinfo=UTC),
+        "hi": datetime(2026, 5, 31, 23, 59, 59, tzinfo=UTC),
+    },
+]
+
 # Regulators (used as source_name for regulatory_announcement and as
 # entities sprinkled into prose).
 REGULATORS: list[tuple[str, str]] = [
@@ -621,6 +638,12 @@ def build_event(
 # ---------------------------------------------------------------------------
 
 
+def _earnings_quarter_year(published_at: datetime) -> tuple[int, int]:
+    """Derive (quarter, year) from a published_at datetime the same way
+    render_earnings_call does, so both agree deterministically."""
+    return (published_at.month - 1) // 3 + 1, published_at.year
+
+
 def build_title(rng: random.Random, spec: DocSpec) -> str:
     """Title derived from the SAME pre-rolled facts the body uses, so the
     headline and the body always name the same product / target / amount."""
@@ -639,6 +662,13 @@ def build_title(rng: random.Random, spec: DocSpec) -> str:
     prod = facts.get("product", product_name(rng))
     amount = facts.get("amount", dollar_amount(rng))
     topic = facts.get("headline_topic", topic)
+    # earnings_call: always return the canonical "Company Qn YYYY Earnings Call"
+    # title so the JSON title is byte-identical to the H1 rendered by
+    # render_earnings_call.  The prod/amount draws above still happen (preserving
+    # RNG state for subsequent docs), but the title is overridden here for EC docs.
+    if spec.doc_type == "earnings_call":
+        quarter, year = _earnings_quarter_year(spec.published_at)
+        return f"{actor} Q{quarter} {year} Earnings Call"
     if et == "product_launch":
         verbs = ["Unveils", "Launches", "Debuts", "Rolls Out", "Ships"]
         kind = rng.choice(["Suite", "Platform", "Toolkit"])
@@ -856,7 +886,9 @@ def render_news_article(rng: random.Random, spec: DocSpec) -> str:
     lines.append(f"{lead} {topic_coverage_sentence(rng, spec)}")
     lines.append("")
     for i in range(n_paras):
-        if i == 1 and second:
+        # Guard: only inject competitor comparison when BOTH are truthy to
+        # prevent "None" appearing in prose when competitor_name is absent.
+        if i == 1 and second and spec.competitor_name:
             lines.append(
                 f"The development puts {spec.competitor_name} in closer competition "
                 f"with {second}, which has pursued {topic_phrase(rng, spec.topics[-1])}."
@@ -962,9 +994,8 @@ def render_regulatory_announcement(rng: random.Random, spec: DocSpec) -> str:
 
 def render_earnings_call(rng: random.Random, spec: DocSpec) -> str:
     actor = spec.competitor_name  # always set for earnings calls (planner).
-    # Quarter tracks the publish month so the header is internally consistent.
-    quarter = (spec.published_at.month - 1) // 3 + 1
-    year = spec.published_at.year
+    # Quarter and year are derived via the shared helper (same as build_title).
+    quarter, year = _earnings_quarter_year(spec.published_at)
     ceo = full_name(rng)
     cfo = full_name(rng)
     ir = full_name(rng)
@@ -974,7 +1005,8 @@ def render_earnings_call(rng: random.Random, spec: DocSpec) -> str:
         spec.events.append(gt)
         spec.competitors_mentioned.extend(extra)
     lines: list[str] = []
-    lines.append(f"# {actor} Q{quarter} {year} Earnings Call")
+    # H1 uses spec.title which was set by build_title → byte-identical strings.
+    lines.append(f"# {spec.title}")
     lines.append("")
     lines.append("## Prepared Remarks")
     lines.append("")
@@ -1125,19 +1157,6 @@ def plan_specs(rng: random.Random, count: int) -> list[DocSpec]:
     # No-competitor budget: ~10% of total. Reserve for regulatory + filler.
     no_comp_budget = max(1, round(count * 0.10))
 
-    # Planted spikes: choose date windows + topics above baseline.
-    spike_a = {  # AI / Fraud Detection surge, Feb-Mar 2026
-        "name": "ai_fraud_feb_mar_2026",
-        "topics": ["AI", "Fraud Detection"],
-        "lo": datetime(2026, 2, 1, tzinfo=UTC),
-        "hi": datetime(2026, 3, 31, 23, 59, 59, tzinfo=UTC),
-    }
-    spike_b = {  # Embedded Finance / BaaS cluster, Apr-May 2026
-        "name": "embedded_baas_apr_may_2026",
-        "topics": ["Embedded Finance", "BaaS"],
-        "lo": datetime(2026, 4, 1, tzinfo=UTC),
-        "hi": datetime(2026, 5, 31, 23, 59, 59, tzinfo=UTC),
-    }
     # Number of docs to plant per spike (scaled with corpus size).
     per_spike = max(6, round(count * 0.08))
 
@@ -1152,7 +1171,7 @@ def plan_specs(rng: random.Random, count: int) -> list[DocSpec]:
         return type_pool.pop()
 
     # ---- 1. Planted spike docs (consume from the pool first) -------------
-    for spike in (spike_a, spike_b):
+    for spike in PLANTED_SPIKES:
         for _ in range(per_spike):
             idx += 1
             # Spikes favor the narrative doc_types, not earnings/regulatory.
@@ -1304,12 +1323,17 @@ def _build_cluster(
     for dt_pref, day_offset in layout:
         idx += 1
         chosen = take_type([dt_pref])
+        # Clamp so no cluster member's published_at exceeds WINDOW_END.
+        member_dt = min(
+            when + timedelta(days=day_offset, hours=rng.randint(0, 12)),
+            WINDOW_END,
+        )
         members.append(
             DocSpec(
                 index=idx,
                 doc_type=chosen,
                 competitor_name=comp,
-                published_at=when + timedelta(days=day_offset, hours=rng.randint(0, 12)),
+                published_at=member_dt,
                 topics=list(topics),
                 event_type=event,
                 cluster_id=cluster_id,
@@ -1380,8 +1404,9 @@ def filename_for(spec: DocSpec) -> str:
 
 
 def serialize(record: dict) -> bytes:
-    """Stable JSON bytes (sorted keys would reorder the schema; keep insertion
-    order, 2-space indent, trailing newline, UTF-8, ensure_ascii=False)."""
+    """Stable JSON bytes — insertion order is load-bearing for sha256 stability;
+    do NOT sort keys (that would reorder the schema). 2-space indent, trailing
+    newline, UTF-8, ensure_ascii=False."""
     text = json.dumps(record, indent=2, ensure_ascii=False)
     return (text + "\n").encode("utf-8")
 
@@ -1427,6 +1452,7 @@ def generate(count: int, seed: int, out_dir: Path) -> dict:
         files_meta.append({"filename": fname, "sha256": hashlib.sha256(data).hexdigest()})
         ground_truth[record["id"]] = {
             "doc_type": spec.doc_type,
+            "published_at": iso_z(spec.published_at),
             "competitor_name": spec.competitor_name,
             "topics": spec.topics,
             "events": spec.events,
@@ -1506,17 +1532,18 @@ def _planted_trend_meta(specs: list[DocSpec]) -> list[dict]:
             "above baseline — the trend_agent z-score must flag it."
         ),
     }
-    spike_topics = {
-        "ai_fraud_feb_mar_2026": ["AI", "Fraud Detection"],
-        "embedded_baas_apr_may_2026": ["Embedded Finance", "BaaS"],
-    }
+    # Build a lookup of planned bounds from the module-level spike definitions.
+    spike_bounds: dict[str, dict] = {sp["name"]: sp for sp in PLANTED_SPIKES}
     for name, group in sorted(by_spike.items()):
         dates = sorted(s.published_at for s in group)
+        bounds = spike_bounds.get(name, {})
         meta.append(
             {
                 "name": name,
-                "topics": spike_topics.get(name, []),
+                "topics": bounds.get("topics", []),
                 "doc_count": len(group),
+                "planned_lo": iso_z(bounds["lo"]) if "lo" in bounds else None,
+                "planned_hi": iso_z(bounds["hi"]) if "hi" in bounds else None,
                 "window_start": iso_z(dates[0]),
                 "window_end": iso_z(dates[-1]),
                 "doc_ids": sorted(f"doc-mock-{s.index:04d}" for s in group),

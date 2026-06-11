@@ -46,6 +46,8 @@
         "Fraud Detection"
       ],
       "doc_count": 12,
+      "planned_lo": "2026-02-01T00:00:00Z",
+      "planned_hi": "2026-03-31T23:59:59Z",
       "window_start": "2026-02-13T05:02:35Z",
       "window_end": "2026-03-25T08:50:39Z",
       "doc_ids": [
@@ -71,6 +73,8 @@
         "BaaS"
       ],
       "doc_count": 12,
+      "planned_lo": "2026-04-01T00:00:00Z",
+      "planned_hi": "2026-05-31T23:59:59Z",
       "window_start": "2026-04-06T06:13:40Z",
       "window_end": "2026-05-28T03:09:53Z",
       "doc_ids": [
@@ -145,8 +149,8 @@
       "sha256": "f7d5943e01695c7655c133ed61f92ab50749b5abc313da92cad30c13355d74a0"
     },
     {
-      "filename": "2025-12-21_earnings_call_sofi_sofi-advances-its-partnerships-strategy.json",
-      "sha256": "dde6dda66fe1486b3b7ffbcffbbe578a0cfb440a52a1b6660e4c689d8549afb9"
+      "filename": "2025-12-21_earnings_call_sofi_sofi-q4-2025-earnings-call.json",
+      "sha256": "674cf83333e18d7cc52fead3eafe090d43bbe18e217883083d884300f7191f13"
     },
     {
       "filename": "2025-12-26_product_launch_cross-river_cross-river-rolls-out-driftrails-a-fraud.json",
@@ -157,8 +161,8 @@
       "sha256": "69779894bafb6823a118d55fbf8336bc64aefe44f77072d2d785992155a49585"
     },
     {
-      "filename": "2026-01-02_earnings_call_marqeta_marqeta-introduces-pulseedge-an-ai-powered.json",
-      "sha256": "bfd61f2f8ffbdf4048ff209e9a01ecb016254b197bce7cfa2521b02e3388ace8"
+      "filename": "2026-01-02_earnings_call_marqeta_marqeta-q1-2026-earnings-call.json",
+      "sha256": "eee3192cd0d05ceadce6d1dd63ccf5b1df7a6b4193fa73c342fac830b8f99155"
     },
     {
       "filename": "2026-01-02_press_release_green-dot_green-dot-expands-crypto-push-into-new-markets.json",
@@ -205,8 +209,8 @@
       "sha256": "5f93293414bdb047615c20e2371fdd72a6c4a1e63d798d1df960911ba2af3fdc"
     },
     {
-      "filename": "2026-01-17_earnings_call_sofi_sofi-names-ingrid-kozlov-as-chief-risk-officer.json",
-      "sha256": "1588d62bc836905a3561e262c0cbf6232d311537ee671f7324ea17c16d0f0daf"
+      "filename": "2026-01-17_earnings_call_sofi_sofi-q1-2026-earnings-call.json",
+      "sha256": "bce7f9ef53a586a290af6e9b329ada770e6a0f67689b51b2700275d9fefc5ef5"
     },
     {
       "filename": "2026-01-17_news_article_chime_chime-to-acquire-beacon-hill-credit-union-in-852.json",
@@ -241,12 +245,12 @@
       "sha256": "d5fb07a1768dd13261d3e47e7c15ab53e4f61ac0ff10ba7189ce33b19cb027ee"
     },
     {
-      "filename": "2026-01-27_earnings_call_block_block-expands-fraud-detection-push-into-new.json",
-      "sha256": "678f3e8fa8a9e2fa84c80be58f389ecb5266a96de7a5ae7a7684b87acd87db2a"
+      "filename": "2026-01-27_earnings_call_block_block-q1-2026-earnings-call.json",
+      "sha256": "9d4cba438b66638f3969bb7f7fa78ca4e79c24547dc0bb465bf42aca8f2073fb"
     },
     {
-      "filename": "2026-01-27_earnings_call_plaid_plaid-partners-with-riverstone-manufacturing-to.json",
-      "sha256": "3b4f0814aa7a38eb78c6474a35ae990188ac92d2bd79f8414f9b59c752574826"
+      "filename": "2026-01-27_earnings_call_plaid_plaid-q1-2026-earnings-call.json",
+      "sha256": "350ca7a26a475be6831ae6cac685f66190adb6895a59e050f9a2bc1001cd28a6"
     },
     {
       "filename": "2026-01-27_regulatory_announcement_fdic_regulators-approve-industry-s-expanded-banking.json",
@@ -281,8 +285,8 @@
       "sha256": "b3cb83de3740b7a6b23ddf7555b54ee38ce5e4cca953c16f7bb61e089d2e2d30"
     },
     {
-      "filename": "2026-02-08_earnings_call_plaid_plaid-expands-lending-push-into-new-markets.json",
-      "sha256": "f6d0adbebd2ae36ac850a7dd3e175d10821a8535aadd95219115acc6f41b6b9f"
+      "filename": "2026-02-08_earnings_call_plaid_plaid-q1-2026-earnings-call.json",
+      "sha256": "54b8fd2d906a00bc45b3dafc641ec4623e4ed65f5e3eedbf87edc3fff08f2472"
     },
     {
       "filename": "2026-02-09_press_release_adyen_adyen-launches-cobaltrails-a-crypto-suite.json",
@@ -385,8 +389,8 @@
       "sha256": "41fea551df4ef39168d685805d145ecae8bf2695784900ea4f40b78c5832d940"
     },
     {
-      "filename": "2026-03-09_earnings_call_stripe_stripe-advances-its-lending-strategy.json",
-      "sha256": "3e931d4c0f2b62825c671201e607f5339b8d14f0f261a12df05e7c74de10acdd"
+      "filename": "2026-03-09_earnings_call_stripe_stripe-q1-2026-earnings-call.json",
+      "sha256": "611f751ce930828a1f03e162138d60c830ff8415c5d16ceb1c0eac5d9e6375a9"
     },
     {
       "filename": "2026-03-10_press_release_industry_industry-expands-fraud-detection-push-into-new.json",
@@ -413,8 +417,8 @@
       "sha256": "c6bcd84e4cb0b61d5412dab519e2054c70f1a503ac16ce77efbab7abbac39b8a"
     },
     {
-      "filename": "2026-03-20_earnings_call_cross-river_cross-river-advances-its-partnerships-strategy.json",
-      "sha256": "5820d745888cf1c8dc1f0db6367bb246264efc0a22f68349a9e797aac92f917a"
+      "filename": "2026-03-20_earnings_call_cross-river_cross-river-q1-2026-earnings-call.json",
+      "sha256": "93788b49aea16cd16b0e8814a7df118335420c07b702a58e83ca171fe82999a4"
     },
     {
       "filename": "2026-03-20_news_article_stripe_stripe-introduces-pulsegrid-an-ai-powered-ai.json",
@@ -469,8 +473,8 @@
       "sha256": "c90436a4e84be25d1516b85f44822543902f528122c56e4f17c010df4003e29a"
     },
     {
-      "filename": "2026-03-26_earnings_call_stripe_stripe-partners-with-meadowbrook-insurance-to.json",
-      "sha256": "40500955dfb6d1a40826ed6313b2ad249b74f880761e734f3550b6affd647ec0"
+      "filename": "2026-03-26_earnings_call_stripe_stripe-q1-2026-earnings-call.json",
+      "sha256": "ed98c25a61930c6eac4d984c1aaf2a630e130b19823bdb85f67f6c7d4f7970dc"
     },
     {
       "filename": "2026-03-26_press_release_nubank_nubank-names-anders-farrell-as-svp-of-engineering.json",
@@ -517,8 +521,8 @@
       "sha256": "511f859e02f69086d8ebf79e6d7d9ed100b42bd39e8244551bb42bfaad8cf035"
     },
     {
-      "filename": "2026-04-03_earnings_call_chime_chime-expands-ai-push-into-new-markets.json",
-      "sha256": "e5cb77cfd6c99142955aff2ce5bea260ce503cc5d5e0aaebcc41e1d878601d0a"
+      "filename": "2026-04-03_earnings_call_chime_chime-q2-2026-earnings-call.json",
+      "sha256": "2aa3196e1bfea66b0a754ccb2c5287840ebf6dca406cfe3fa5fbf39415153c45"
     },
     {
       "filename": "2026-04-04_press_release_industry_industry-names-quentin-dubois-as-chief-product.json",
@@ -545,8 +549,8 @@
       "sha256": "2d94122e87fd3e2e492dfc2197b7352e03db67cda8f09cdab4935cd40db1d17f"
     },
     {
-      "filename": "2026-04-17_earnings_call_marqeta_marqeta-partners-with-hearthstone-bancorp-to.json",
-      "sha256": "bb6c220276eb70122f63fb83cf64eaa4c3da3284a14faa264005230c1b7d9e55"
+      "filename": "2026-04-17_earnings_call_marqeta_marqeta-q2-2026-earnings-call.json",
+      "sha256": "b85048c2c3cb94d63f3fdd1ba564ff44a06d8a42c286de2e1a3d41c0016c777e"
     },
     {
       "filename": "2026-04-17_news_article_green-dot_what-embedded-finance-momentum-means-for-the.json",
@@ -597,8 +601,8 @@
       "sha256": "e68130326c71b824f70b93cf790fb7808cbc0521cdae29dcd7cb6b817704c853"
     },
     {
-      "filename": "2026-05-04_earnings_call_chime_chime-partners-with-ferncliff-energy-to-expand.json",
-      "sha256": "05bb58282c4a167fad9c0247952287f02089dee7d7ccd5ac580cb8277e6ce5e5"
+      "filename": "2026-05-04_earnings_call_chime_chime-q2-2026-earnings-call.json",
+      "sha256": "4fa06a7bf6422c3122459ba45722a14965bcead8fc51904f069e76509f49bb80"
     },
     {
       "filename": "2026-05-07_regulatory_announcement_sofi_sofi-faces-9-6-billion-order-over-baas-controls.json",
@@ -613,8 +617,8 @@
       "sha256": "57c7b43a55d8fdd4df60d19f241cbda7337d042d1c5a9a84edf6cc262f08b3d8"
     },
     {
-      "filename": "2026-05-10_earnings_call_chime_chime-introduces-driftgrid-an-ai-powered-payments.json",
-      "sha256": "49082d3e0308af2f785b8501a9361ffbde3a4a6252c51f956d3a0f771dde6d64"
+      "filename": "2026-05-10_earnings_call_chime_chime-q2-2026-earnings-call.json",
+      "sha256": "432d200e9078711c4adb8bf0d91f4c48887187c883200da2d30d61c406e903ce"
     },
     {
       "filename": "2026-05-11_news_article_sofi_sofi-unveils-riskbridge-an-embedded-finance.json",
@@ -653,12 +657,12 @@
       "sha256": "e9fd5d5e5f46d5f3a57b8206646d2c9f6dcad9d71f91869cc625882c308d8168"
     },
     {
-      "filename": "2026-05-24_earnings_call_cross-river_cross-river-introduces-sentinelvault-an-ai.json",
-      "sha256": "a088710a0de1af42374e8845650236a9069aeeecaf8036b2a677e3b05306e993"
+      "filename": "2026-05-24_earnings_call_cross-river_cross-river-q2-2026-earnings-call.json",
+      "sha256": "87b021b3cdc75be53ee002e38795b7f33cd5d6cba0dc7eb6dc9ff03116edbd8d"
     },
     {
-      "filename": "2026-05-24_earnings_call_nubank_nubank-partners-with-ferncliff-energy-to-expand.json",
-      "sha256": "3bbd7d67e383d899e517bf5aa4d6f2445cbdb983ed417053a218331c0c113aed"
+      "filename": "2026-05-24_earnings_call_nubank_nubank-q2-2026-earnings-call.json",
+      "sha256": "09f7aa2373a4f22958c4312274e703aff21268d805a99c0f639dedcf21913e55"
     },
     {
       "filename": "2026-05-25_press_release_stripe_stripe-names-aisha-aldridge-as-chief-technology.json",
