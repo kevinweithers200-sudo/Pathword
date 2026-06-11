@@ -1,5 +1,6 @@
-# Keep the build context small — only backend/ and scripts/ need to reach the
-# Docker daemon for the pathword-backend image.
+# Shared by the pathword-backend and pathword-frontend image builds, both of
+# which use the repo root as the build context. Keep frontend/ IN the context
+# (the frontend image needs it) but drop its heavy build artefacts.
 
 # Version control
 .git
@@ -9,11 +10,12 @@
 .venv
 **/.venv
 
-# Node / frontend
+# Node / Next.js build artefacts (never bake host-built output into an image)
 node_modules
 **/node_modules
-frontend
-.next
+**/.next
+frontend/node_modules
+frontend/.next
 
 # Documentation and local data
 docs

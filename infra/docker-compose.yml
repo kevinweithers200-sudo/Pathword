@@ -93,6 +93,39 @@ services:
       start_period: 20s
 
   # ---------------------------------------------------------------------------
+  # frontend — Next.js 15 app (§3.5.1)
+  # Build context is the repo root so frontend/ source is reachable; the
+  # browser calls the backend directly at NEXT_PUBLIC_API_BASE_URL (§8.6),
+  # baked into the client bundle at build time (§3.5.3).
+  # ---------------------------------------------------------------------------
+  frontend:
+    image: pathword-frontend
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - pathword_net
+    # 127.0.0.1 (not localhost): the standalone server listens on IPv4
+    # 0.0.0.0, but the alpine image has no `localhost` hosts entry so busybox
+    # wget resolves it to IPv6 ::1 and gets connection-refused.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
   # langfuse — LLM observability (profile: observability)
   # ---------------------------------------------------------------------------
   langfuse:

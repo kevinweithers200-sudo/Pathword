@@ -19,3 +19,17 @@ services:
       - ../scripts:/app/scripts
       - /app/.venv  # after dependency changes: docker compose down -v && docker compose ... up -d --build (volume holds a stale venv otherwise)
     command: ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  # ---------------------------------------------------------------------------
+  # frontend — hot-reload dev override (§3.5.5)
+  # Bind-mounts source and runs `next dev`. Anonymous volumes over
+  # /app/node_modules and /app/.next keep the image-built deps and the
+  # container's build output from being shadowed by the host bind mount.
+  # After dependency changes: docker compose down -v && ... up -d --build.
+  # ---------------------------------------------------------------------------
+  frontend:
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+      - /app/.next
+    command: ["pnpm", "dev"]
