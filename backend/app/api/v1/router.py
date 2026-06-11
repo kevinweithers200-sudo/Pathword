@@ -21,6 +21,8 @@ from app.api.v1.routers import alerts as alerts_router
 from app.api.v1.routers import auth as auth_router
 from app.api.v1.routers import briefings as briefings_router
 from app.api.v1.routers import chat as chat_router
+from app.api.v1.routers import competitors as competitors_router
+from app.api.v1.routers import events as events_router
 from app.api.v1.routers import insights as insights_router
 from app.api.v1.routers import search as search_router
 from app.api.v1.routers import trends as trends_router
@@ -35,6 +37,8 @@ router.include_router(users_router.router, prefix="/users", tags=["users"])
 router.include_router(admin_router.router, prefix="/admin", tags=["admin"])
 router.include_router(search_router.router, prefix="/search", tags=["search"])
 router.include_router(chat_router.router, prefix="/chat", tags=["chat"])
+router.include_router(events_router.router, prefix="/events", tags=["events"])
+router.include_router(competitors_router.router, prefix="/competitors", tags=["competitors"])
 router.include_router(trends_router.router, prefix="/trends", tags=["trends"])
 router.include_router(insights_router.router, prefix="/insights", tags=["insights"])
 router.include_router(alerts_router.router, prefix="/alerts", tags=["alerts"])
