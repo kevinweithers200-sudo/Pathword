@@ -97,9 +97,14 @@ def _validate_mode(mock_dir: Path) -> None:
     # ------------------------------------------------------------------
     # 4. For each file in manifest.files: checksum + schema validation
     # ------------------------------------------------------------------
+    # `schema_valid_count` counts records that PASS the MockDocument schema;
+    # checksum mismatches are tracked separately so the failure banner never
+    # claims "N/N records valid" while listing checksum errors above it.
+    # MockDocument enforces is_synthetic is True, so a schema-valid record is
+    # guaranteed synthetic — no separate is_synthetic re-check is needed.
     total = len(manifest_filenames)
-    valid_count = 0
-    synthetic_all_true = True
+    schema_valid_count = 0
+    checksum_failures = 0
 
     for fname in sorted(manifest_filenames):
         fpath = mock_dir / fname
@@ -113,22 +118,18 @@ def _validate_mode(mock_dir: Path) -> None:
         actual_sha = _sha256_bytes(raw)
         expected_sha = manifest_checksums[fname]
         if actual_sha != expected_sha:
+            checksum_failures += 1
             failures.append(
                 f"CHECKSUM MISMATCH {fname}: "
                 f"expected={expected_sha} actual={actual_sha}"
             )
-            # Still attempt schema validation so we surface all failures
-            # (but checksum failure already counted as invalid)
+            # Still attempt schema validation so we surface all failures.
 
-        # --- schema validation ---
+        # --- schema validation (is_synthetic==True is enforced inside) ---
         try:
             data = json.loads(raw.decode("utf-8"))
-            doc = MockDocument.model_validate(data)
-            if not doc.is_synthetic:
-                synthetic_all_true = False
-                failures.append(f"is_synthetic is not True: {fname}")
-            else:
-                valid_count += 1
+            MockDocument.model_validate(data)
+            schema_valid_count += 1
         except Exception as exc:  # noqa: BLE001
             failures.append(f"SCHEMA ERROR {fname}: {exc}")
 
@@ -139,13 +140,17 @@ def _validate_mode(mock_dir: Path) -> None:
         for msg in failures:
             print(msg, file=sys.stderr)
         print(
-            f"\nValidation FAILED: {valid_count}/{total} records valid",
+            f"\nValidation FAILED: {schema_valid_count}/{total} schema-valid, "
+            f"{checksum_failures} checksum mismatch(es) "
+            f"(see errors above)",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    synthetic_label = "all flagged is_synthetic=true" if synthetic_all_true else "NOT all is_synthetic=true"
-    print(f"{valid_count}/{total} records valid; {synthetic_label}; manifest checksums OK")
+    print(
+        f"{schema_valid_count}/{total} records valid; "
+        f"all flagged is_synthetic=true; manifest checksums OK"
+    )
 
 
 # ---------------------------------------------------------------------------

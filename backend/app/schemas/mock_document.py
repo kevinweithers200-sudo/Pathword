@@ -54,9 +54,12 @@ class MockDocument(BaseModel):
     """Validates a single mock document record as stored on disk (snake_case JSON).
 
     URL choice: ``AnyUrl`` is used instead of ``HttpUrl`` because ``HttpUrl``
-    in Pydantic v2 normalises the string (adds trailing slashes, etc.) which
-    can cause round-trip surprises.  ``AnyUrl`` accepts ``https?://`` URLs
-    (including ``.example`` pseudo-TLDs used in the corpus) without mutation.
+    in Pydantic v2 applies stricter normalisation.  ``AnyUrl`` accepts the
+    ``https://...`` URLs (including the ``.example`` pseudo-TLDs used in the
+    corpus).  Note: ``AnyUrl`` still appends a trailing slash to a bare-host
+    URL (``https://x.example`` -> ``https://x.example/``); the corpus URLs all
+    carry a path, so no mutation occurs in practice — validation only reads the
+    field, it never writes it back to disk.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -96,8 +99,10 @@ class MockDocument(BaseModel):
     def body_must_have_heading(cls, v: str) -> str:
         if not v.strip():
             raise ValueError("body_markdown must not be empty")
-        if "#" not in v:
-            raise ValueError("body_markdown must contain at least one '#' heading")
+        # Require a real ATX heading line (#..###### + space), not just any '#'
+        # character (which would false-positive on hex colours, URL anchors).
+        if not re.search(r"^#{1,6}\s", v, re.MULTILINE):
+            raise ValueError("body_markdown must contain at least one Markdown heading")
         return v
 
     @field_validator("competitor_name")
