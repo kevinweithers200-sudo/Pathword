@@ -20,6 +20,7 @@ dependencies = [
     "langgraph-checkpoint-postgres>=2.0.0",
     "httpx>=0.27.0",
     "structlog>=24.2.0",
+    "pgvector>=0.4.2",
 ]
 
 [dependency-groups]
@@ -47,6 +48,10 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# Alembic revisions embed verbatim §5 DDL as string literals; do not reflow it.
+"alembic/versions/*.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
