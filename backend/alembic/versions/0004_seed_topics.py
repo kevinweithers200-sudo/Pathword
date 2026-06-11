@@ -10,7 +10,7 @@ migration, not a seed script. Idempotent upsert on the natural key topics.slug.
 
 from collections.abc import Sequence
 
-from sqlalchemy import bindparam, table
+from sqlalchemy import Text, table
 from sqlalchemy import column as sa_column
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -41,24 +41,26 @@ TOPICS: list[dict[str, str]] = [
 def upgrade() -> None:
     topics = table(
         "topics",
-        sa_column("name"),
-        sa_column("slug"),
+        sa_column("name", Text),
+        sa_column("slug", Text),
     )
-    stmt = pg_insert(topics).values(
-        name=bindparam("name"),
-        slug=bindparam("slug"),
-    )
+    # Use literal .values([...]) so that offline ``alembic upgrade head --sql``
+    # renders all 10 rows as a single multi-row INSERT rather than one
+    # ``VALUES (NULL, NULL)`` placeholder row produced by bindparam+executemany.
+    # The Text type annotation on each column is required for the offline
+    # compiler to render string literals correctly.
+    stmt = pg_insert(topics).values(TOPICS)
     # Idempotent: re-running the migration (or seeding) never duplicates rows.
     stmt = stmt.on_conflict_do_update(
         index_elements=["slug"],
         set_={"name": stmt.excluded.name},
     )
-    op.get_bind().execute(stmt, TOPICS)
+    op.execute(stmt)
 
 
 def downgrade() -> None:
     slugs = [t["slug"] for t in TOPICS]
-    topics = table("topics", sa_column("slug"))
+    topics = table("topics", sa_column("slug", Text))
     op.execute(
         topics.delete().where(topics.c.slug.in_(slugs))
     )

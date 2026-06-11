@@ -21,12 +21,15 @@ from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Section 5.8 — naming convention so autogenerate emits the names used in 5.4.
+# PK/FK names are intentionally absent: the 0002 hand-written DDL lets Postgres
+# assign its default ``<table>_pkey`` / ``<table>_<col>_fkey`` names, and adding
+# the "pk"/"fk" keys here would cause autogenerate to see spurious renames on
+# every existing table.  uq/ix/ck names are spelled out explicitly in the DDL
+# and match the patterns below.
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
     "uq": "uq_%(table_name)s_%(column_0_N_name)s",
     "ck": "ck_%(table_name)s_%(constraint_name)s",
-    "fk": "fk_%(table_name)s_%(column_0_name)s",
-    "pk": "pk_%(table_name)s",
 }
 
 
@@ -50,9 +53,9 @@ class Base(DeclarativeBase):
 class TimestampMixin:
     """``created_at``/``updated_at`` columns per 5.1.
 
-    ``updated_at`` is maintained in-database by the per-table ``set_updated_at``
-    trigger (migration 0002); the ``onupdate`` here is a harmless client-side
-    mirror that never diverges from the DB value the trigger writes.
+    ``updated_at`` is solely owned by the per-table ``set_updated_at`` trigger
+    installed in migration 0002; do not rely on ORM-level ``onupdate`` to keep
+    it current.
     """
 
     created_at: Mapped[datetime] = mapped_column(

@@ -438,6 +438,10 @@ def _execute_each(sql_block: str) -> None:
     The asyncpg driver cannot prepare multiple commands in one statement, so the
     DDL/INDEX blocks (which contain no ``$$`` function bodies — those live in
     0001) are split on ``;`` and run one at a time.
+
+    GUARD: statements are split on bare ``;`` — never add DDL that contains a
+    semicolon inside a string literal, predicate, or function body to these
+    blocks.  Use a discrete ``op.execute()`` call for any such statement.
     """
     for statement in sql_block.split(";"):
         stripped = statement.strip()
@@ -453,6 +457,7 @@ def _execute_each(sql_block: str) -> None:
 
 
 def upgrade() -> None:
+    # NOTE: see _execute_each docstring — DDL/INDEXES must not contain ';' inside literals.
     _execute_each(DDL)
     _execute_each(INDEXES)
 

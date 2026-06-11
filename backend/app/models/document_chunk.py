@@ -36,9 +36,11 @@ class DocumentChunk(TimestampMixin, Base):
         CheckConstraint("token_count > 0", name="ck_document_chunks_token_count"),
         # GIN index on the generated tsv column (5.4).
         Index("ix_document_chunks_tsv", "tsv", postgresql_using="gin"),
-        # HNSW vector index (5.5). Physically created in migration 0003 inside an
-        # autocommit block; declared here so models match the live schema and
-        # ``alembic check`` reports no drift (m=16, ef_construction=64).
+        # HNSW vector index (5.5). Declared here for metadata parity / alembic
+        # check only — physical creation happens in migration 0003's autocommit
+        # block.  ``Base.metadata.create_all()`` is NOT a supported bootstrap
+        # path; attempting it will fail because HNSW requires SET
+        # maintenance_work_mem and a transaction-less CREATE INDEX.
         Index(
             "ix_document_chunks_embedding",
             "embedding",
