@@ -1861,7 +1861,7 @@ Migration plan:
 
 | Revision | Content |
 |---|---|
-| `0001_extensions_and_enums` | `CREATE EXTENSION vector, citext`; all 12 `CREATE TYPE` enums; `set_updated_at()` and `reject_mutation()` functions |
+| `0001_extensions_and_enums` | `CREATE EXTENSION vector, citext`; all 12 `CREATE TYPE` enums; `set_updated_at()`, `reject_mutation()` (documents immutability, §5.3) and `reject_audit_mutation()` (audit append-only, §13.4) functions |
 | `0002_core_tables` | all 21 tables from 5.3 (including `documents.version` and `documents.supersedes_document_id`), per-table `updated_at` triggers, the `documents_immutable_content` trigger, all btree/GIN indexes |
 | `0003_vector_index` | HNSW index, created inside `op.get_context().autocommit_block()` so future environments can switch to `CONCURRENTLY` without restructuring |
 | `0004_seed_topics` | data migration inserting the 10-topic taxonomy (reference data the application logic depends on belongs in migrations, not seed scripts) |
@@ -5113,13 +5113,15 @@ All security-relevant actions write to `audit_log(user_id, action, resource_type
 **Immutability:** the table is append-only, enforced in the database, not by convention:
 
 ```sql
-CREATE OR REPLACE FUNCTION reject_mutation() RETURNS trigger AS $$
+-- reject_audit_mutation() is deliberately distinct from reject_mutation()
+-- (§5.3, documents immutability): each trigger raises its own message.
+CREATE OR REPLACE FUNCTION reject_audit_mutation() RETURNS trigger AS $$
 BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER audit_log_append_only
 BEFORE UPDATE OR DELETE ON audit_log
-FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+FOR EACH ROW EXECUTE FUNCTION reject_audit_mutation();
 ```
 
 The application's database role additionally has `UPDATE`/`DELETE` revoked on `audit_log`. Admins query the trail via `GET /api/v1/admin/audit-log` (cursor pagination, filters: `userId`, `action`, `resourceType`, date range).
