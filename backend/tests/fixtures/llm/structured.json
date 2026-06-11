@@ -1,23 +1,57 @@
 {
-  "_comment": "Canned structured payloads for FakeLLMProvider.complete_structured(), keyed by '<agent>::<node>'. Each value is the raw dict the fake validates against the requested pydantic schema and returns as a typed instance. Keep payloads schema-shaped for the node that consumes them. No model names appear here.",
+  "_comment": "Canned structured payloads for FakeLLMProvider.complete_structured(), keyed by '<agent>::<node>'. Each value is the raw dict the fake validates against the requested pydantic schema (app/schemas/extraction.py) and returns as a typed instance. Shapes must match the schema for the node that consumes them; closed-enum fields use the exact DB enum / 10-topic-taxonomy values. The same payload is returned for every document (the fake keys on (agent, node), not on doc content), so values are realistic-but-generic over the 3 ingestion test docs. No model names appear here.",
   "ingestion_pipeline::extract_metadata": {
-    "title": "Acme Corp Launches Nimbus AI Platform",
-    "summary": "Acme Corp unveiled Nimbus, an enterprise AI platform targeting mid-market analytics.",
-    "competitor_name": "Acme Corp",
-    "doc_type": "press_release"
+    "summary": "A fintech competitor launched an AI-driven product, expanding its lending and fraud-detection capabilities. The move intensifies competition across embedded-finance segments.",
+    "language": "en",
+    "normalized_title": "Competitor Launches AI Toolkit",
+    "competitor_name": "Marqeta"
+  },
+  "ingestion_pipeline::extract_entities": {
+    "entities": [
+      {
+        "name": "Marqeta",
+        "normalized_name": "marqeta",
+        "entity_type": "company",
+        "mention_count": 6,
+        "confidence": 0.97
+      },
+      {
+        "name": "FlowEdge",
+        "normalized_name": "flowedge",
+        "entity_type": "product",
+        "mention_count": 3,
+        "confidence": 0.9
+      },
+      {
+        "name": "large-language-model assistant",
+        "normalized_name": "large-language-model assistant",
+        "entity_type": "technology",
+        "mention_count": 2,
+        "confidence": 0.78
+      }
+    ]
+  },
+  "ingestion_pipeline::classify_topics": {
+    "topics": [
+      { "topic_name": "AI", "confidence": 0.94 },
+      { "topic_name": "Lending", "confidence": 0.81 },
+      { "topic_name": "Fraud Detection", "confidence": 0.76 },
+      { "topic_name": "Payments", "confidence": 0.42 }
+    ]
   },
   "ingestion_pipeline::extract_events": {
     "events": [
       {
         "event_type": "product_launch",
-        "title": "Nimbus AI Platform launch",
-        "severity": "high",
-        "summary": "Acme Corp launched the Nimbus AI analytics platform."
+        "title": "FlowEdge AI Toolkit launch",
+        "summary": "The competitor began offering FlowEdge, real-time AI scoring that adapts to spending patterns, expanding its AI and fraud-detection footprint.",
+        "event_date": "2025-12-10",
+        "competitor_name": "Marqeta",
+        "confidence": 0.88,
+        "payload": {
+          "product_name": "FlowEdge"
+        }
       }
     ]
-  },
-  "ingestion_pipeline::classify_topics": {
-    "topics": ["artificial_intelligence", "product_strategy"],
-    "confidence": 0.91
   }
 }

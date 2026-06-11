@@ -26,12 +26,13 @@ def _ctx(agent: str, node: str) -> LLMCallContext:
     return LLMCallContext(trace_id="00000000-0000-0000-0000-000000000001", agent=agent, node=node)
 
 
-# A schema matching the ingestion_pipeline::extract_metadata fixture payload.
+# A schema matching the ingestion_pipeline::extract_metadata fixture payload
+# (app/schemas/extraction.py MetadataExtraction shape).
 class ExtractMetadata(BaseModel):
-    title: str
     summary: str
-    competitor_name: str
-    doc_type: str
+    language: str
+    normalized_title: str | None = None
+    competitor_name: str | None = None
 
 
 def test_fake_is_a_provider() -> None:
@@ -60,8 +61,8 @@ async def test_complete_structured_returns_typed_schema_instance() -> None:
         ctx=_ctx("ingestion_pipeline", "extract_metadata"),
     )
     assert isinstance(obj, ExtractMetadata)
-    assert obj.competitor_name == "Acme Corp"
-    assert obj.doc_type == "press_release"
+    assert obj.competitor_name == "Marqeta"
+    assert obj.language == "en"
 
 
 async def test_complete_structured_rejects_payload_that_violates_schema() -> None:
