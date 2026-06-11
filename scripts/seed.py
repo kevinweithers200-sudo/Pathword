@@ -69,7 +69,12 @@ _COMPETITORS = [
     {"name": "Adyen", "slug": "adyen", "aliases": [], "is_tracked": True},
     {"name": "Nubank", "slug": "nubank", "aliases": ["Nu Holdings"], "is_tracked": True},
     {"name": "Green Dot", "slug": "green-dot", "aliases": [], "is_tracked": True},
-    {"name": "Cross River", "slug": "cross-river", "aliases": ["Cross River Bank"], "is_tracked": True},
+    {
+        "name": "Cross River",
+        "slug": "cross-river",
+        "aliases": ["Cross River Bank"],
+        "is_tracked": True,
+    },
 ]
 
 _SOURCES = [
