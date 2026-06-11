@@ -19,8 +19,11 @@ True re-embedding avoidance happens at the **document** level and is owned by th
 ingestion pipeline (task P2.6), keyed on ``documents.content_hash``: if a
 document already exists with ``status='processed'`` and an unchanged body, the
 pipeline short-circuits and this module is never called (zero OpenAI calls on an
-unchanged corpus). A *corrected* document (same URL, changed body) is never
-mutated in place — a new ``documents`` row is inserted and re-processed.
+unchanged corpus). A *corrected* document (same URL, changed body) hashes
+differently, so it is ingested as a new ``documents`` row rather than mutating the
+original (``raw_text``/``content_hash`` are immutable in-DB). Linking the new row
+to the one it replaces via ``supersedes_document_id`` is a future enhancement —
+the ingestion pipeline does not populate that chain today.
 
 Within a single document's persist, :func:`persist_chunks` is idempotent on
 ``(document_id, chunk_index)`` (the ``uq_document_chunks_document_id_chunk_index``

@@ -116,6 +116,12 @@ class FakeLLMProvider(LLMProvider):
         self._recorder: LLMCallRecorder = recorder or NullLLMCallRecorder()
         self._fail_on: set[tuple[str, str]] = set(fail_on or set())
         self._fail_with: dict[tuple[str, str], type[Exception]] = dict(fail_with or {})
+        # Per-(agent, node) record of the ``max_tokens`` argument the LAST
+        # ``complete``/``complete_structured`` call for that node received (the
+        # value is identical across runs of one node). Lets a test assert the
+        # ingestion graph passes an explicit token budget (CRITICAL 2) — None
+        # would mean the call left the budget unset (truncation risk on gpt-5).
+        self.max_tokens_seen: dict[tuple[str, str], int | None] = {}
         self._completions: dict[str, object] = (
             dict(completions) if completions is not None else _load_fixture(_COMPLETIONS_FILE)
         )
@@ -179,6 +185,7 @@ class FakeLLMProvider(LLMProvider):
         ctx: LLMCallContext,
         max_tokens: int | None = None,
     ) -> str:
+        self.max_tokens_seen[ctx.agent, ctx.node] = max_tokens
         self._raise_injected(ctx, "complete")
         if self._should_fail(ctx):
             raise RuntimeError(
@@ -210,6 +217,7 @@ class FakeLLMProvider(LLMProvider):
         ctx: LLMCallContext,
         max_tokens: int | None = None,
     ) -> BaseModelT:
+        self.max_tokens_seen[ctx.agent, ctx.node] = max_tokens
         self._raise_injected(ctx, "complete_structured")
         if self._should_fail(ctx):
             raise StructuredOutputError(

@@ -16,8 +16,10 @@ enum-anchored schemas make the fixtures exact-typed. The closed vocabularies
 prompts so the model and the validator agree.
 
 Versioning (§11 "Extraction schema churn breaks persisted payloads"):
-:data:`EXTRACTION_SCHEMA_VERSION` stamps every persisted ``events.payload`` with
-a ``schema_version`` key from day one, so a future schema change is detectable in
+:data:`EXTRACTION_SCHEMA_VERSION` is stamped onto the ``events.payload`` jsonb only
+(the sole free-form persisted artifact) — entities/topics/document fields map onto
+typed columns and need no in-row version key. Every persisted ``events.payload``
+carries a ``schema_version`` so a future schema change is detectable in
 already-stored jsonb without a migration. The constant is exported and threaded
 through the pipeline's ``persist`` node.
 

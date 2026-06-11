@@ -26,13 +26,23 @@ All marked ``@pytest.mark.integration`` (needs the test DB).
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
 
-from app.agents.ingestion_pipeline import compute_content_hash, run_ingestion
+import app.agents.ingestion_pipeline as pipeline_mod
+from app.agents.ingestion_pipeline import (
+    EXTRACTION_MAX_TOKENS,
+    compute_content_hash,
+    run_ingestion,
+)
 from app.ingestion.connectors.base import RawDocument
 from app.llm.provider import (
     InMemoryLLMCallRecorder,
@@ -430,3 +440,278 @@ async def test_reingest_processed_doc_is_noop(db_session: AsyncSession) -> None:
         select(func.count()).select_from(Document).where(Document.content_hash == content_hash)
     )
     assert int(n_docs.scalar_one()) == 1
+
+
+# ---------------------------------------------------------------------------
+# max_tokens wiring (CRITICAL 2) — every extraction call must pass a budget.
+# ---------------------------------------------------------------------------
+
+
+async def test_max_tokens_wired_on_all_extraction_calls(db_session: AsyncSession) -> None:
+    """All 4 structured extraction calls pass a non-None max_tokens (CRITICAL 2).
+
+    On the REAL run gpt-5-mini is a reasoning model; with no budget the provider
+    maps ``max_tokens=None`` to ``max_completion_tokens=None`` and the structured
+    output can truncate -> ``StructuredOutputError`` -> the enrichment slice is
+    silently dropped. This asserts the graph now hands each extraction call an
+    explicit budget, captured by the fake per (agent, node).
+    """
+    source_id = await _make_source(db_session)
+    provider = FakeLLMProvider()
+    doc = _three_docs()[0]
+
+    result = await run_ingestion(provider, db_session, doc, source_id=source_id)
+    assert result.status == "processed"
+
+    extraction_nodes = [
+        "extract_metadata",
+        "extract_entities",
+        "classify_topics",
+        "extract_events",
+    ]
+    for node in extraction_nodes:
+        key = ("ingestion_pipeline", node)
+        assert key in provider.max_tokens_seen, f"{node} never called complete_structured"
+        seen = provider.max_tokens_seen[key]
+        assert seen is not None, f"{node} passed max_tokens=None (truncation risk on gpt-5)"
+        assert seen == EXTRACTION_MAX_TOKENS
+    # And the sized ceiling is generous enough for the largest capped JSON.
+    assert EXTRACTION_MAX_TOKENS >= 4000
+
+
+# ---------------------------------------------------------------------------
+# Real-commit durability (CRITICAL 1, task 3) + concurrency (task 4).
+#
+# The ``db_session`` fixture binds the per-test session to a SAVEPOINT on a
+# rolled-back outer transaction, so a ``commit()`` inside it only releases the
+# savepoint — it never reaches the real DB. To PROVE ``run_ingestion``'s commit is
+# durable (and to exercise the cross-connection race the savepoint fix targets),
+# these tests build an INDEPENDENT, non-savepoint sessionmaker straight off the
+# conftest session-scoped ``engine`` (against ``pathword_test``). Each writes real
+# committed rows and deletes them (by document_id, which CASCADEs to the artifact
+# tables) in a ``finally`` so the tests are repeatable.
+# ---------------------------------------------------------------------------
+
+
+def _committing_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """An independent sessionmaker whose ``commit()`` hits the real test DB.
+
+    Unlike the ``db_session`` fixture this is NOT bound to a savepoint connection,
+    so commits are durable and visible cross-connection — exactly what a
+    durability/concurrency proof needs.
+    """
+    return async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+
+
+async def _commit_source(maker: async_sessionmaker[AsyncSession]) -> uuid.UUID:
+    """Create + COMMIT a Source on its own connection; return its id."""
+    async with maker() as s:
+        source = Source(name=f"DurabilitySrc {uuid.uuid4()}", source_type="mock", source_key="mock")
+        s.add(source)
+        await s.flush()
+        sid = source.id
+        await s.commit()
+    return sid
+
+
+async def _cleanup(maker: async_sessionmaker[AsyncSession], source_id: uuid.UUID) -> None:
+    """Delete every documents row for ``source_id`` (CASCADE) then the source."""
+    async with maker() as s:
+        await s.execute(delete(Document).where(Document.source_id == source_id))
+        await s.execute(delete(Source).where(Source.id == source_id))
+        await s.commit()
+
+
+@pytest.fixture(name="committing_maker")
+async def _committing_maker_fixture(
+    engine: AsyncEngine,
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Independent committing sessionmaker bound to the test engine."""
+    yield _committing_sessionmaker(engine)
+
+
+async def test_committed_terminal_status_visible_cross_connection(
+    committing_maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """run_ingestion's commit is REAL: a 'failed' and a 'processed' terminal status
+    are both visible from a SEPARATE connection (proves it is not savepoint-local).
+    """
+    source_id = await _commit_source(committing_maker)
+    failed_doc = _raw_doc(
+        external_id="dur-fail-0001",
+        title="Durability Failed Doc",
+        body=_BODY_MARQETA,
+    )
+    ok_doc = _raw_doc(
+        external_id="dur-ok-0001",
+        title="Durability Processed Doc",
+        body=_BODY_STRIPE,
+    )
+    try:
+        # (a) Structural failure -> status='failed', committed.
+        async with committing_maker() as run_session:
+            failing = FakeLLMProvider(fail_on={("ingestion_pipeline", "embed")})
+            failed_result = await run_ingestion(
+                failing, run_session, failed_doc, source_id=source_id
+            )
+        assert failed_result.status == "failed"
+        assert failed_result.document_id is not None
+
+        # (b) Happy path -> status='processed', committed.
+        async with committing_maker() as run_session:
+            ok_result = await run_ingestion(
+                FakeLLMProvider(), run_session, ok_doc, source_id=source_id
+            )
+        assert ok_result.status == "processed"
+        assert ok_result.document_id is not None
+
+        # Open a FRESH connection/session and read both back — if the commits were
+        # savepoint-local these rows would not exist here.
+        async with committing_maker() as verify_session:
+            failed_row = await verify_session.get(Document, failed_result.document_id)
+            ok_row = await verify_session.get(Document, ok_result.document_id)
+            assert failed_row is not None
+            assert failed_row.status == "failed"
+            assert failed_row.error_detail is not None and "embed" in failed_row.error_detail
+            assert ok_row is not None
+            assert ok_row.status == "processed"
+            # The processed doc really persisted artifacts cross-connection.
+            n_chunks = await verify_session.execute(
+                select(func.count())
+                .select_from(DocumentChunk)
+                .where(DocumentChunk.document_id == ok_result.document_id)
+            )
+            assert int(n_chunks.scalar_one()) > 0
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+async def test_concurrent_duplicate_content_hash_skips_no_duplicate(
+    committing_maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """The P2.7 race: a Document for content_hash X is already committed (another
+    worker owns it). Running the pipeline on the SAME hash must NOT raise, must
+    return skipped (owned-elsewhere), and must leave exactly ONE documents row.
+    """
+    source_id = await _commit_source(committing_maker)
+    doc = _raw_doc(external_id="race-0001", title="Race Doc", body=_BODY_CROSSRIVER)
+    content_hash = compute_content_hash(doc.body_markdown)
+    try:
+        # Worker A: commit a 'processing' row for this hash on its own connection.
+        async with committing_maker() as a_session:
+            owned = Document(
+                source_id=source_id,
+                doc_type=doc.doc_type,
+                title=doc.title,
+                url=str(doc.url),
+                published_at=doc.published_at,
+                raw_text=doc.body_markdown,
+                content_hash=content_hash,
+                language="en",
+                status="processing",
+                is_synthetic=True,
+            )
+            a_session.add(owned)
+            await a_session.flush()
+            owned_id = owned.id
+            await a_session.commit()
+
+        # Worker B: run the full pipeline on the same hash. Its fetch SELECT sees
+        # the committed row -> skip (owned-elsewhere), no double-process, no raise.
+        async with committing_maker() as b_session:
+            result = await run_ingestion(FakeLLMProvider(), b_session, doc, source_id=source_id)
+        assert result.status == "skipped"
+        assert result.document_id == owned_id
+
+        # Exactly one documents row for the hash (no duplicate inserted).
+        async with committing_maker() as verify_session:
+            n_docs = await verify_session.execute(
+                select(func.count())
+                .select_from(Document)
+                .where(Document.content_hash == content_hash)
+            )
+            assert int(n_docs.scalar_one()) == 1
+            # The owner's row was NOT advanced/clobbered by worker B.
+            row = await verify_session.get(Document, owned_id)
+            assert row is not None
+            assert row.status == "processing"
+            # B did not persist artifacts for the owned row.
+            n_chunks = await verify_session.execute(
+                select(func.count())
+                .select_from(DocumentChunk)
+                .where(DocumentChunk.document_id == owned_id)
+            )
+            assert int(n_chunks.scalar_one()) == 0
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+async def test_fetch_savepoint_recovers_from_integrity_error(
+    committing_maker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Directly exercise the SAVEPOINT recovery path (CRITICAL 1 mechanism).
+
+    Forces the true race window: a committed 'processed' row for hash X already
+    exists, but fetch's initial SELECT is patched to miss it, so the INSERT runs
+    and trips ``uq_documents_content_hash`` -> ``IntegrityError``. The
+    ``begin_nested`` savepoint must absorb that (outer txn intact), re-SELECT the
+    winner, and return skipped — never poisoning the transaction, never raising.
+    """
+    source_id = await _commit_source(committing_maker)
+    doc = _raw_doc(external_id="sp-race-0001", title="Savepoint Race", body=_BODY_STRIPE)
+    content_hash = compute_content_hash(doc.body_markdown)
+    try:
+        # Pre-commit a PROCESSED winner row on an independent connection.
+        async with committing_maker() as a_session:
+            winner = Document(
+                source_id=source_id,
+                doc_type=doc.doc_type,
+                title=doc.title,
+                url=str(doc.url),
+                published_at=doc.published_at,
+                raw_text=doc.body_markdown,
+                content_hash=content_hash,
+                language="en",
+                status="processed",
+                is_synthetic=True,
+            )
+            a_session.add(winner)
+            await a_session.flush()
+            winner_id = winner.id
+            await a_session.commit()
+
+        # Patch the module's ``select`` so ONLY fetch's first content_hash lookup
+        # returns no row (forcing the insert path); every other select is real.
+        calls = {"n": 0}
+        real_pipeline_select = pipeline_mod.select
+
+        def _blinding_select(*args: object, **kwargs: object) -> object:
+            # The first call in the run is fetch's content_hash SELECT — blind it
+            # by pointing the query at an impossible hash so it returns None.
+            if calls["n"] == 0 and args and args[0] is Document:
+                calls["n"] += 1
+                return select(Document).where(Document.content_hash == "0" * 64)
+            return real_pipeline_select(*args, **kwargs)
+
+        monkeypatch.setattr(pipeline_mod, "select", _blinding_select)
+
+        async with committing_maker() as b_session:
+            result = await run_ingestion(FakeLLMProvider(), b_session, doc, source_id=source_id)
+            # No raise, recovered to skipped, and the SAME outer session is still
+            # usable afterwards (proves the txn was not poisoned by the savepoint).
+            assert result.status == "skipped"
+            assert result.document_id == winner_id
+            still_usable = await b_session.execute(select(func.count()).select_from(Document))
+            assert int(still_usable.scalar_one()) >= 1
+
+        # Exactly one row for the hash — the savepoint rolled back the losing insert.
+        async with committing_maker() as verify_session:
+            n_docs = await verify_session.execute(
+                select(func.count())
+                .select_from(Document)
+                .where(Document.content_hash == content_hash)
+            )
+            assert int(n_docs.scalar_one()) == 1
+    finally:
+        await _cleanup(committing_maker, source_id)

@@ -57,6 +57,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from app.agents.graph_utils import coerce_trace_id_to_uuid, node_handler
 from app.agents.prompts import ingestion as prompts
@@ -90,6 +91,22 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 AGENT_NAME = "ingestion_pipeline"
+
+# Token budget for the four structured extraction calls (CRITICAL 2). The
+# EXTRACTION/CLASSIFICATION roles resolve (in the registry) to a reasoning model;
+# the provider maps this onto ``max_completion_tokens``, which a reasoning model
+# spends on BOTH hidden reasoning AND the visible JSON. With NO budget the model
+# can truncate the structured output mid-JSON -> ``LengthFinishReasonError`` ->
+# the provider raises ``StructuredOutputError`` (terminal, not retried) -> the
+# enrichment node is swallowed by partial-success and the doc silently loses that
+# slice on the REAL OpenAI run. The largest capped JSON here is extract_entities
+# (entities cap 50, each ~6 short fields); events cap 10 and topics cap 10 are far
+# smaller. 6000 leaves generous reasoning headroom on top of that worst-case JSON.
+#
+# This is a CEILING, not a target: you are billed only for completion tokens
+# actually produced, so an oversized ceiling costs nothing on a small document —
+# it only prevents a truncation failure. Sized once here so all four calls agree.
+EXTRACTION_MAX_TOKENS = 6000
 
 
 # ---------------------------------------------------------------------------
@@ -247,26 +264,20 @@ def build_ingestion_graph(
 
         return outer
 
-    async def _fetch_impl(state: IngestionState) -> dict[str, Any]:
-        """Load/validate the input doc, dedupe on content_hash, create the row.
+    def _resolve_existing(existing: Document, raw_text: str, content_hash: str) -> dict[str, Any]:
+        """Decide the fetch outcome for a row that already owns ``content_hash``.
 
-        For the mock corpus the RawDocument is handed to the graph as input
-        (``connector.fetch`` runs in the worker, P2.7); this node validates it
-        into state, computes ``content_hash``, and either (a) short-circuits with
-        a no-op when a ``status='processed'`` duplicate already exists (status
-        preserved, §6.2.3), or (b) creates/reuses a ``pending`` ``documents`` row
-        and flips it to ``processing``.
+        Three cases (§6.2.3 idempotency + the P2.7 concurrency contract):
+        - ``processed`` -> idempotent no-op, skip with the status preserved.
+        - ``pending``/``processing`` -> ANOTHER worker (or this same job, racing
+          a retry) already owns this document. Do NOT double-process: skip
+          gracefully (no NodeError) and let the owner finish. ``processing`` in
+          particular means a concurrent run is mid-flight — re-driving it here
+          would race that worker's writes.
+        - ``failed`` -> a prior attempt left it failed; reuse the row and
+          re-process (flip to ``processing``).
         """
-        raw_document = state["raw_document"]
-        raw_text = raw_document.body_markdown
-        content_hash = compute_content_hash(raw_text)
-
-        existing = (
-            await session.execute(select(Document).where(Document.content_hash == content_hash))
-        ).scalar_one_or_none()
-
-        if existing is not None and existing.status == "processed":
-            # Idempotent no-op: a processed duplicate already exists.
+        if existing.status == "processed":
             logger.info(
                 "ingestion.skip_processed_duplicate",
                 document_id=str(existing.id),
@@ -278,26 +289,97 @@ def build_ingestion_graph(
                 "status": "skipped",
                 "skipped": True,
             }
-
-        if existing is not None:
-            # A pending/failed row for this hash — reuse it and re-process.
-            document = existing
-            document.status = "processing"
-        else:
-            document = Document(
-                source_id=uuid.UUID(state["source_id"]),
-                doc_type=raw_document.doc_type,
-                title=raw_document.title,
-                url=str(raw_document.url),
-                published_at=raw_document.published_at,
-                raw_text=raw_text,
+        if existing.status in ("pending", "processing"):
+            # Owned elsewhere (concurrent ingestion of the same hash, P2.7). Skip
+            # without raising — this is a clean race, not a failure.
+            logger.info(
+                "ingestion.skip_owned_elsewhere",
+                document_id=str(existing.id),
                 content_hash=content_hash,
-                language="en",
-                status="processing",
-                is_synthetic=raw_document.is_synthetic,
+                existing_status=existing.status,
             )
-            session.add(document)
-        await session.flush()
+            return {
+                "document_id": str(existing.id),
+                "raw_text": raw_text,
+                "status": "skipped",
+                "skipped": True,
+            }
+        # 'failed' (or any other non-terminal-success state): reuse + re-process.
+        existing.status = "processing"
+        return {
+            "document_id": str(existing.id),
+            "raw_text": raw_text,
+            "status": "processing",
+            "skipped": False,
+        }
+
+    async def _fetch_impl(state: IngestionState) -> dict[str, Any]:
+        """Load/validate the input doc, dedupe on content_hash, create the row.
+
+        For the mock corpus the RawDocument is handed to the graph as input
+        (``connector.fetch`` runs in the worker, P2.7); this node validates it
+        into state, computes ``content_hash``, and either (a) short-circuits with
+        a no-op when a ``status='processed'`` duplicate already exists (status
+        preserved, §6.2.3), (b) skips gracefully when a ``pending``/``processing``
+        row is owned by a concurrent worker, or (c) creates/reuses a row and flips
+        it to ``processing``.
+
+        Concurrency safety (CRITICAL 1, P2.7): P2.7 enqueues one job per document
+        and a retry can race the original on the SAME ``content_hash``. The SELECT
+        below can miss a row that a racing worker has not yet committed, so the
+        insert can still violate ``uq_documents_content_hash``. That insert is
+        therefore wrapped in a SAVEPOINT (``begin_nested``): on the resulting
+        ``IntegrityError`` only the savepoint is rolled back — the outer asyncpg
+        transaction stays usable — and we re-SELECT the now-visible winning row
+        and treat it exactly like the "already exists" branch (skip if
+        processed/owned, reuse if failed). This makes the unique constraint a real
+        guard instead of a transaction-poisoning trap that would crash
+        ``mark_failed`` downstream.
+        """
+        raw_document = state["raw_document"]
+        raw_text = raw_document.body_markdown
+        content_hash = compute_content_hash(raw_text)
+
+        existing = (
+            await session.execute(select(Document).where(Document.content_hash == content_hash))
+        ).scalar_one_or_none()
+        if existing is not None:
+            return _resolve_existing(existing, raw_text, content_hash)
+
+        # No row seen — try to insert. A concurrent worker may have inserted the
+        # same hash since our SELECT; the SAVEPOINT keeps that IntegrityError from
+        # poisoning the outer transaction so we can recover by re-SELECTing.
+        document = Document(
+            source_id=uuid.UUID(state["source_id"]),
+            doc_type=raw_document.doc_type,
+            title=raw_document.title,
+            url=str(raw_document.url),
+            published_at=raw_document.published_at,
+            raw_text=raw_text,
+            content_hash=content_hash,
+            language="en",
+            status="processing",
+            is_synthetic=raw_document.is_synthetic,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(document)
+                await session.flush()
+        except IntegrityError:
+            # The other worker won the race. The savepoint rolled back (outer txn
+            # intact); the winning row is now visible — resolve against it.
+            logger.info(
+                "ingestion.insert_race_lost",
+                content_hash=content_hash,
+            )
+            winner = (
+                await session.execute(select(Document).where(Document.content_hash == content_hash))
+            ).scalar_one_or_none()
+            if winner is None:  # pragma: no cover — the constraint guarantees one exists
+                raise RuntimeError(
+                    f"content_hash {content_hash} hit IntegrityError but no row is visible"
+                ) from None
+            return _resolve_existing(winner, raw_text, content_hash)
 
         return {
             "document_id": str(document.id),
@@ -377,6 +459,7 @@ def build_ingestion_graph(
             prompt=prompts.build_user_prompt(title=title, text=text),
             schema=MetadataExtraction,
             ctx=_ctx(state, "extract_metadata"),
+            max_tokens=EXTRACTION_MAX_TOKENS,
         )
         return {"metadata": result, "summary": result.summary}
 
@@ -390,6 +473,7 @@ def build_ingestion_graph(
             prompt=prompts.build_user_prompt(title=title, text=text),
             schema=EntityExtractionResult,
             ctx=_ctx(state, "extract_entities"),
+            max_tokens=EXTRACTION_MAX_TOKENS,
         )
         return {"entities": result}
 
@@ -403,6 +487,7 @@ def build_ingestion_graph(
             prompt=prompts.build_user_prompt(title=title, text=text),
             schema=TopicClassificationResult,
             ctx=_ctx(state, "classify_topics"),
+            max_tokens=EXTRACTION_MAX_TOKENS,
         )
         return {"topic_labels": result}
 
@@ -416,6 +501,7 @@ def build_ingestion_graph(
             prompt=prompts.build_user_prompt(title=title, text=text),
             schema=EventExtractionResult,
             ctx=_ctx(state, "extract_events"),
+            max_tokens=EXTRACTION_MAX_TOKENS,
         )
         return {"events": result}
 
@@ -499,24 +585,43 @@ def build_ingestion_graph(
         Writes the joined ``NodeError`` messages to ``documents.error_detail`` and,
         when an ``ingestion_runs`` row was supplied, to its ``error_detail`` too
         (Section 4.1: "records the NodeError list in ingestion_runs.detail").
+
+        Durability (CRITICAL 1): the failed marker MUST land so the worker does not
+        re-pick a doc that is permanently broken. The only structural DB error that
+        could poison the outer transaction — a duplicate ``content_hash`` insert in
+        ``fetch`` — is now absorbed by a SAVEPOINT there and never reaches here, so
+        this update runs on a clean session in every normal path. Defensively, if
+        the session is nonetheless in a needs-rollback state (a DB error escaped a
+        node without poisoning being recovered), the ``get``/``flush`` would raise
+        ``PendingRollbackError``; we let that propagate loudly with an explicit log
+        rather than silently swallowing it — a marker that cannot be written is an
+        operational signal, never a no-op, and ``run_ingestion`` surfaces it.
         """
         errors = state.get("errors", [])
         detail = "; ".join(f"{e['node']}: {e['message']}" for e in errors) or "structural failure"
 
         document_id_str = state.get("document_id")
-        if document_id_str is not None:
-            document = await session.get(Document, uuid.UUID(document_id_str))
-            if document is not None:
-                document.status = "failed"
-                document.error_detail = detail[:2000]
+        try:
+            if document_id_str is not None:
+                document = await session.get(Document, uuid.UUID(document_id_str))
+                if document is not None:
+                    document.status = "failed"
+                    document.error_detail = detail[:2000]
 
-        if ingestion_run_id is not None:
-            from app.models.ingestion_run import IngestionRun
+            if ingestion_run_id is not None:
+                from app.models.ingestion_run import IngestionRun
 
-            run = await session.get(IngestionRun, ingestion_run_id)
-            if run is not None:
-                run.error_detail = detail[:2000]
-        await session.flush()
+                run = await session.get(IngestionRun, ingestion_run_id)
+                if run is not None:
+                    run.error_detail = detail[:2000]
+            await session.flush()
+        except Exception:  # noqa: BLE001 — log loudly, never silently drop the marker
+            logger.error(
+                "ingestion.mark_failed_write_failed",
+                document_id=document_id_str,
+                detail=detail,
+            )
+            raise
 
         logger.warning("ingestion.mark_failed", document_id=document_id_str, detail=detail)
         return {"status": "failed"}
@@ -648,7 +753,11 @@ async def _persist_entities(
             entity_type=ent.entity_type,
             name=ent.name,
             normalized_name=ent.normalized_name.strip().lower(),
-            competitor_id=_match_competitor(ent.name, competitor_lookup),
+            # Match on the canonical ``normalized_name`` — that is the form the
+            # competitor lookup is keyed by (lowercased name + aliases), so the
+            # surface ``name`` (e.g. "Marqeta, Inc.") would miss matches the
+            # normalized form ("marqeta") resolves.
+            competitor_id=_match_competitor(ent.normalized_name, competitor_lookup),
             confidence=Decimal(str(round(ent.confidence, 3))),
             mention_count=ent.mention_count,
         )
@@ -834,6 +943,7 @@ async def _count_artifacts(
 
 __all__ = [
     "AGENT_NAME",
+    "EXTRACTION_MAX_TOKENS",
     "IngestionState",
     "IngestionResult",
     "build_ingestion_graph",
