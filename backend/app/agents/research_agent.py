@@ -108,7 +108,7 @@ from app.schemas.research import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator
 
     from langgraph.checkpoint.base import BaseCheckpointSaver
     from langgraph.graph.state import CompiledStateGraph
@@ -262,9 +262,10 @@ class ResearchState(TypedDict, total=False):
 # ---------------------------------------------------------------------------
 
 #: One event yielded by :func:`run_research`. The first element is the event name
-#: (``node`` | ``token`` | ``citation`` | ``done`` | ``error``); the payload type
-#: depends on the name (a node name str; a token str; a :class:`ResolvedCitation`; a
-#: ``done`` / ``error`` dict). P3.7 maps these onto the §7.5.2 SSE events.
+#: (``node`` | ``token`` | ``restart`` | ``citation`` | ``usage`` | ``done`` |
+#: ``error``); the payload type depends on the name (a node name str; a token str; a
+#: ``restart`` dict; a :class:`ResolvedCitation`; a ``usage`` / ``done`` / ``error``
+#: dict). P3.7 maps these onto the §7.5.2 SSE events.
 ResearchEvent = tuple[str, Any]
 
 # Custom stream-writer payload type keys (internal to this module). The generate
@@ -272,6 +273,7 @@ ResearchEvent = tuple[str, Any]
 # graph's "custom" astream channel; run_research translates them to ResearchEvents.
 _W_NODE = "node"
 _W_TOKEN = "token"
+_W_RESTART = "restart"
 
 
 # ---------------------------------------------------------------------------
@@ -294,6 +296,19 @@ def _emit_node(node: str) -> None:
     """
     writer = get_stream_writer()
     writer({"type": _W_NODE, "node": node})
+
+
+def _emit_restart() -> None:
+    """Push a ``restart`` event to the live stream writer (best-effort, §7.5.2).
+
+    Emitted by ``verify_citations`` immediately BEFORE it requests the single
+    bounded citation repair, so the SSE client discards every ``token`` /
+    ``citation`` it buffered and resets its draft before the regenerated
+    ``generate_with_citations`` pass re-streams. Outside a streaming run (plain
+    ``ainvoke``) ``get_stream_writer`` returns a no-op, so this is harmless.
+    """
+    writer = get_stream_writer()
+    writer({"type": _W_RESTART, "reason": "citation_repair"})
 
 
 def _history_text(messages: list[AnyMessage], *, limit: int = 6) -> str:
@@ -749,7 +764,11 @@ async def _verify_impl(
     if over_threshold and can_regen:
         # Single bounded repair (§4.2): re-enter generate with the stricter suffix and
         # COUNT this repair (regen_count -> 1) so the second verify cannot loop. Do NOT
-        # finalize anything yet (the regenerated draft replaces this one).
+        # finalize anything yet (the regenerated draft replaces this one). Emit the
+        # ``restart`` SSE signal FIRST (§7.5.2): the client discards the buffered draft
+        # before the regenerated node/token events arrive. Emitted only here — i.e.
+        # only when a repair is actually requested — so it fires at most once per turn.
+        _emit_restart()
         return {
             "verifier_feedback": True,
             "regen_count": state.get("regen_count", 0) + 1,
@@ -1105,7 +1124,7 @@ async def run_research(
     ctx: LLMCallContext | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
     trace_id: str | None = None,
-) -> AsyncIterator[ResearchEvent]:
+) -> AsyncGenerator[ResearchEvent]:
     """Run one research turn, yielding :data:`ResearchEvent`s for SSE (§7.5.2).
 
     Drives the compiled, checkpointed graph via ``astream(stream_mode=["updates",
@@ -1118,8 +1137,15 @@ async def run_research(
     - ``('node', name)`` — on entry to each node (each node pushes a node-entry custom
       event first; emitted in order).
     - ``('token', text)`` — each generation delta.
+    - ``('restart', {"reason": "citation_repair"})`` — at most once per turn, when
+      ``verify_citations`` requests the single bounded repair (BEFORE the regenerated
+      ``node`` / ``token`` events); the client discards its buffered draft.
     - ``('citation', ResolvedCitation)`` — once per surviving (verified) citation,
       AFTER verification, so an unverified citation is never emitted.
+    - ``('usage', payload)`` — once, after the FINAL generation pass, with the
+      ``model`` / ``promptTokens`` / ``completionTokens`` / ``costUsd`` / ``latencyMs``
+      sourced from the turn's final ``generate_with_citations`` ``llm_calls`` row;
+      skipped when no generation occurred (a refusal).
     - ``('done', payload)`` — terminal success; payload carries ``messageId`` /
       ``sessionId`` / ``finishReason`` / ``verificationStatus`` / ``suggestedQuestions``.
     - ``('error', envelope)`` — terminal failure (a node raised past its retries);
@@ -1169,6 +1195,10 @@ async def run_research(
                     yield ("node", payload["node"])
                 elif kind == _W_TOKEN:
                     yield ("token", payload["delta"])
+                elif kind == _W_RESTART:
+                    # verify_citations requested the single bounded repair; tell the
+                    # client to discard its buffered draft (§7.5.2). At most once/turn.
+                    yield ("restart", {"reason": payload.get("reason", "citation_repair")})
             else:  # "updates": one dict {node_name: partial_state} per finished node.
                 for partial in cast("dict[str, Any]", chunk).values():
                     if isinstance(partial, dict):
@@ -1202,6 +1232,17 @@ async def run_research(
         for citation in resolved:
             yield ("citation", citation)
 
+    # Usage event (§7.5.2): the cost/token accounting for the FINAL generation pass,
+    # sourced from the llm_calls row the provider recorded for it. Querying the LATEST
+    # generate_with_citations row for this turn's trace_id picks the final pass even
+    # after one bounded repair. A turn that never generated (a refusal) has no such row
+    # — skip the usage event then (do not fail). The recorder coerces trace_id to a
+    # UUID (provider._coerce_trace_id); resolved_trace already applied the same
+    # coercion (coerce_trace_id_to_uuid), so the equality match holds.
+    usage = await _final_generation_usage(session, resolved_trace)
+    if usage is not None:
+        yield ("usage", usage)
+
     yield (
         "done",
         {
@@ -1212,6 +1253,43 @@ async def run_research(
             "suggestedQuestions": final_state.get("suggested_questions", []),
         },
     )
+
+
+async def _final_generation_usage(
+    session: AsyncSession, resolved_trace: str
+) -> dict[str, Any] | None:
+    """Return the §7.5.2 ``usage`` payload for the final generation pass, or ``None``.
+
+    Queries ``llm_calls`` for the LATEST ``generate_with_citations`` row of this turn
+    (``trace_id`` = ``resolved_trace``, ``agent`` = ``research_agent``,
+    ``node`` = ``generate_with_citations``), ordered ``created_at DESC`` so the row is
+    the final generation pass — correct even after the single bounded repair (the
+    repair adds a SECOND, newer generate row). Returns the §7.5.2 ``usage`` fields
+    (``model`` / ``promptTokens`` / ``completionTokens`` / ``costUsd`` / ``latencyMs``)
+    or ``None`` when no generation row exists (e.g. a refusal that never generated),
+    in which case the caller skips the usage event rather than failing.
+    """
+    from app.models.llm_call import LLMCall
+
+    row = (
+        await session.execute(
+            select(LLMCall)
+            .where(LLMCall.trace_id == uuid.UUID(resolved_trace))
+            .where(LLMCall.agent == AGENT_NAME)
+            .where(LLMCall.node == "generate_with_citations")
+            .order_by(LLMCall.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    return {
+        "model": row.model,
+        "promptTokens": row.prompt_tokens,
+        "completionTokens": row.completion_tokens,
+        "costUsd": float(row.cost_usd),
+        "latencyMs": row.latency_ms,
+    }
 
 
 def _error_code(exc: BaseException) -> str:

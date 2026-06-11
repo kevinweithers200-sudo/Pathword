@@ -29,7 +29,8 @@ This module owns the full citation lifecycle for §6.4 of the plan:
 
 3. **Resolution** (``resolve_citations``): joins ``citations`` → ``document_chunks``
    → ``documents`` for the API shape
-   ``{marker, documentId, chunkId, title, url, quote}`` ordered by marker asc.
+   ``{marker, documentId, chunkId, title, url, publishedAt, quote}`` ordered by
+   marker asc.
 
 **Quote choice (§6.4.2):** For P3.5 the ``quote`` field is populated with the first
 200 characters of the chunk's text, acting as the initial verbatim span.  The
@@ -105,6 +106,10 @@ class ResolvedCitation:
     ``documentId``  — UUID of the parent ``documents`` row.
     ``title``       — ``documents.title``.
     ``url``         — ``documents.url`` (may be ``None`` for synthetic docs).
+    ``publishedAt`` — ``documents.published_at`` as an ISO-8601 string (§7.5.2
+                      ``citation.publishedAt``). ``documents.published_at`` is NOT
+                      NULL, so this is always a real timestamp; an empty string is
+                      only a belt-and-suspenders fallback for a missing value.
     ``quote``       — verbatim supporting span stored on the ``citations`` row.
     """
 
@@ -113,6 +118,7 @@ class ResolvedCitation:
     documentId: uuid.UUID  # noqa: N815
     title: str
     url: str | None
+    publishedAt: str  # noqa: N815  (camelCase per API contract; ISO-8601)
     quote: str
 
 
@@ -244,8 +250,8 @@ async def resolve_citations(
 
     Joins ``citations`` → ``document_chunks`` (for chunk-level fields; left join so
     a chunk deleted after the citation was written still resolves at document level)
-    → ``documents`` (for title + url).  The payload shape matches §6.4.3 / §7.5:
-    ``{marker, chunkId, documentId, title, url, quote}``.
+    → ``documents`` (for title + url + published_at).  The payload shape matches
+    §6.4.3 / §7.5: ``{marker, chunkId, documentId, title, url, publishedAt, quote}``.
     """
     stmt = (
         select(Citation)
@@ -275,6 +281,9 @@ async def resolve_citations(
                 documentId=row.document_id,
                 title=doc.title,
                 url=doc.url,
+                # documents.published_at is NOT NULL; ``.isoformat()`` is safe. The
+                # ``else ""`` guards only a (normally unreachable) missing value.
+                publishedAt=doc.published_at.isoformat() if doc.published_at else "",
                 quote=row.quote,
             )
         )

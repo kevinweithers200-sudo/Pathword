@@ -1,7 +1,7 @@
 """FastAPI application factory for the Pathword API."""
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import structlog
 from arq import create_pool
@@ -32,6 +32,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     recording opens a short-lived session so telemetry never participates in the
     request's session).  Left ``None`` when ``OPENAI_API_KEY`` is unset; the
     ``get_provider`` dependency in the search router surfaces a clean 500 error.
+
+    The LangGraph Postgres checkpointer (``app.state.checkpointer``) is the
+    research_agent's multi-turn store (§4.2/§5.3), opened ONCE for the process and
+    reused by the chat route (P3.7) per request via ``get_checkpointer`` — so a turn
+    does not pay a fresh psycopg connection. ``None`` when no DB is configured or the
+    saver could not be created; the chat route then surfaces its own 500 error.
     """
     configure_logging()
     init_engine()
@@ -55,19 +61,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Create the LangGraph Postgres checkpointer's tables once (the research_agent's
     # multi-turn store, §4.2/§5.3). They are NOT Alembic-managed (env.py excludes
-    # them), so this idempotent setup() is the only place they are created. Guarded by
-    # a configured DB and best-effort: a dev boot without the stack must not crash the
-    # API (the chat route, P3.7, is the only consumer and surfaces its own error).
+    # them), so this idempotent setup() is the only place they are created. Then open a
+    # ONE long-lived AsyncPostgresSaver for the process and store it on
+    # ``app.state.checkpointer`` so the chat route (P3.7) reuses it per request rather
+    # than opening a fresh psycopg connection per turn — exposed via the chat router's
+    # ``get_checkpointer`` dependency. Guarded by a configured DB and best-effort: a dev
+    # boot without the stack must not crash the API (the chat route surfaces its own
+    # error if the saver is absent). The AsyncExitStack closes the saver on shutdown.
+    app.state.checkpointer = None
+    stack = AsyncExitStack()
     if get_settings().database_url:
         try:
-            from app.agents.checkpointer import ensure_checkpointer_setup
+            from app.agents.checkpointer import checkpointer_cm, ensure_checkpointer_setup
 
             await ensure_checkpointer_setup()
+            app.state.checkpointer = await stack.enter_async_context(checkpointer_cm())
         except Exception as exc:  # noqa: BLE001 — non-fatal: chat route guards itself.
             await logger.awarning("app.checkpointer_setup_failed", error=str(exc))
 
     await logger.ainfo("app.startup", version=app.version)
     yield
+    await stack.aclose()
     pool: ArqRedis | None = getattr(app.state, "arq_pool", None)
     if pool is not None:
         await pool.aclose()

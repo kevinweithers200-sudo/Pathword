@@ -32,6 +32,10 @@ AUTH_TOKEN_INVALID = "AUTH_TOKEN_INVALID"
 FORBIDDEN = "FORBIDDEN"
 NOT_FOUND = "NOT_FOUND"
 RUN_NOT_FOUND = "RUN_NOT_FOUND"
+# A chat session was not found OR is not owned by the caller (including admin —
+# §7.2.2 owner-only isolation deliberately returns 404, never 403, so session
+# existence does not leak). Used by every ``/chat/sessions/{id}*`` route (P3.7).
+SESSION_NOT_FOUND = "SESSION_NOT_FOUND"
 DUPLICATE_RESOURCE = "DUPLICATE_RESOURCE"
 METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
 HTTP_ERROR = "HTTP_ERROR"

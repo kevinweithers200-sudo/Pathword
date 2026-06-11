@@ -440,7 +440,7 @@ async def test_resolve_citations_returns_correct_shape_and_order(
     """``resolve_citations`` returns ``[ResolvedCitation]`` ordered by marker asc.
 
     Verifies the exact §6.4.3 / §7.5 payload fields:
-    ``{marker, documentId, chunkId, title, url, quote}``
+    ``{marker, documentId, chunkId, title, url, publishedAt, quote}``
     and that both rows are linked to the owning chat_message.
     """
     _user, _sess, message, doc1, doc2, chunk1, chunk2 = await _seed_prereqs(db_session)
@@ -478,6 +478,8 @@ async def test_resolve_citations_returns_correct_shape_and_order(
     assert c1.chunkId == chunk1.id
     assert c1.title == "Marqeta Launches RiskPilot"
     assert c1.url == "https://mock.pathword.local/marqeta/riskpilot"
+    # publishedAt is the document's published_at as an ISO-8601 string (§7.5.2).
+    assert c1.publishedAt == doc1.published_at.isoformat()
     assert c1.quote == "RiskPilot applies models."
 
     # --- Marker 2 (doc2 / chunk2).
@@ -486,6 +488,7 @@ async def test_resolve_citations_returns_correct_shape_and_order(
     assert c2.chunkId == chunk2.id
     assert c2.title == "Stripe Enters Lending"
     assert c2.url is None  # doc2 has no URL
+    assert c2.publishedAt == doc2.published_at.isoformat()
     assert c2.quote == "Stripe lending."
 
 
