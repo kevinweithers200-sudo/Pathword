@@ -17,6 +17,8 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
+import { useUnreadAlertCount } from "@/lib/hooks/use-alerts";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 interface NavItem {
@@ -50,6 +52,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const clearSession = useAuthStore((s) => s.clearSession);
+  const unread = useUnreadAlertCount();
+  const unreadCount = unread.data?.count ?? 0;
 
   function handleSignOut() {
     clearSession();
@@ -75,7 +79,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             >
               <Icon className="size-4 shrink-0" />
-              {label}
+              <span className="flex-1">{label}</span>
+              {href === "/alerts" && unreadCount > 0 ? (
+                <Badge variant="destructive" className="h-5 min-w-5 px-1.5 text-[10px]">
+                  {unreadCount}
+                </Badge>
+              ) : null}
             </Link>
           ))}
         </nav>

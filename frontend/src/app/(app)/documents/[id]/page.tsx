@@ -4,9 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 
+import { Markdown } from "@/components/common/markdown";
 import { eventTypeIcon } from "@/components/common/event-meta";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
 import { Badge } from "@/components/ui/badge";
@@ -16,13 +15,6 @@ import { formatConfidence, formatDate, titleCase } from "@/lib/format";
 import { useDocument } from "@/lib/hooks/use-documents";
 
 type TabKey = "entities" | "topics" | "events";
-
-const MARKDOWN_CLASS =
-  "max-w-none text-sm leading-relaxed [&_h1]:mb-3 [&_h1]:mt-0 [&_h1]:text-xl [&_h1]:font-semibold " +
-  "[&_h2]:mb-2 [&_h2]:mt-6 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mb-2 [&_h3]:mt-5 [&_h3]:font-semibold " +
-  "[&_p]:my-3 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 " +
-  "[&_li]:my-1 [&_strong]:font-semibold [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-2 " +
-  "[&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground [&_table]:my-3 [&_th]:px-2 [&_th]:text-left [&_td]:px-2";
 
 export default function DocumentDetailPage() {
   const params = useParams<{ id: string }>();
@@ -89,9 +81,7 @@ export default function DocumentDetailPage() {
         {/* Markdown body */}
         <Card className="lg:col-span-2">
           <CardContent className="pt-6">
-            <div className={MARKDOWN_CLASS}>
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{doc.bodyMarkdown}</ReactMarkdown>
-            </div>
+            <Markdown>{doc.bodyMarkdown}</Markdown>
           </CardContent>
         </Card>
 
