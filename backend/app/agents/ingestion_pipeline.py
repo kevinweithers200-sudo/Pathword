@@ -469,12 +469,17 @@ def build_ingestion_graph(
         return {"extracted_text": extracted}
 
     async def _chunk_impl(state: IngestionState) -> dict[str, Any]:
-        """Token-aware, heading-carrying splitting (Section 6.1 chunker)."""
+        """Token-aware, heading-carrying, per-doc_type splitting (Section 6.1).
+
+        Passes ``doc_type`` so the chunker applies the §6.1.3 atomic-unit rule:
+        ``earnings_call`` splits by speaker turn, ``regulatory_announcement`` by
+        numbered clause, the rest by paragraph group.
+        """
         if state.get("skipped"):
             return {}
         text = state.get("extracted_text") or ""
-        title = state["raw_document"].title
-        chunks = chunk_markdown(text, title=title)
+        raw_document = state["raw_document"]
+        chunks = chunk_markdown(text, title=raw_document.title, doc_type=raw_document.doc_type)
         return {"chunks": chunks}
 
     async def _embed_impl(state: IngestionState) -> dict[str, Any]:

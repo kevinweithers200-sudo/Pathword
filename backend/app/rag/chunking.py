@@ -1,33 +1,47 @@
 """Structure-aware, token-bounded markdown chunker (Section 6.1).
 
-This is the **v1** chunker (task P2.5). It implements the common path used by
-*every* ``doc_type``: parse the markdown into a heading tree, then pack the text
-of each section into token-bounded chunks that carry the heading hierarchy as
+Parse the markdown into a heading tree, split each leaf section into the
+``doc_type``-specific *atomic units* of Section 6.1.3, then pack those units into
+token-bounded chunks that carry the heading hierarchy (plus speaker/clause) as
 ``section_path`` and overlap their neighbours within a section.
 
-Scope boundary — v1 vs P3.1
----------------------------
-Section 6.1.3 ("Per-``doc_type`` unit rules") specifies *atomic-unit* refinements
-per document type — earnings-call **speaker-turn** splitting, regulatory
-**numbered-clause** splitting, press-release ``About `` trailer isolation. Those
-are a Phase 3 quality pass (**task P3.1**) and are deliberately **NOT**
-implemented here. v1 treats blank-line-delimited paragraphs as the atomic unit
-for all doc types (the press-release/news-article paragraph-group rule), which is
-the correct common substrate the P3.1 specialisations refine. See the TODO(P3.1)
-markers below for the exact extension points.
+Per-``doc_type`` atomic-unit rules (Section 6.1.3)
+--------------------------------------------------
+The common substrate is the blank-line-delimited **paragraph group** used by
+``press_release`` / ``news_article`` / ``product_launch``. Two doc types refine it
+(P3.1):
 
-What v1 *does* guarantee (the contract Phase 3 retrieval depends on):
+- ``earnings_call`` — **speaker-turn** units. A line shaped
+  ``**{Name} — {Role}:** {text}`` (Section 6.1.3's ``**Name — Role:**`` detector)
+  starts a new turn; the turn's ``{Name} — {Role}`` label is appended to
+  ``section_path`` so a retrieved chunk is always attributable to ONE speaker
+  (Section 6.1.3). Consecutive turns by the SAME speaker within a section pack
+  together up to the budget; a different speaker starts a fresh chunk.
+- ``regulatory_announcement`` — **numbered-clause** units. The corpus's
+  top-level ``## N. Title`` clauses are already split by the heading stack; this
+  adds the *nested* ``N.M.`` sub-clause rule (Section 6.1.3's
+  ``^\\(?\\d+(\\.\\d+)*\\)?[.)]\\s`` detector), so ``3.1`` and ``3.2`` inside
+  ``## 3. Requirements`` become distinct units with the clause number appended to
+  ``section_path`` (Section 6.1.2 step 6's ``... > Section 4 > 4.2``).
+
+``doc_type=None`` (the default) keeps the generic paragraph-group behaviour for
+every type — the P2.5 contract, unchanged.
+
+Invariants (the contract Phase 3 retrieval depends on)
+------------------------------------------------------
 - Token counts use ``tiktoken`` ``cl100k_base`` — the tokenizer of the embedding
   model pinned in ``app/llm/models.py`` (Section 6.1), whose budget binds a chunk.
-- No chunk exceeds :data:`CHUNK_MAX_TOKENS`; a single oversize unit is force-split
-  at sentence boundaries (Section 6.1.2 step 4).
-- Adjacent chunks *within a section* overlap by ~:data:`CHUNK_OVERLAP_RATIO` of
-  the target, snapped backward to a sentence boundary (step 3). Overlap never
-  bleeds across a section boundary — a new section starts a fresh chunk.
-- ``section_path`` is the ``>``-joined heading trail; text before the first
-  heading gets ``_preamble`` (step 6).
+- No chunk exceeds :data:`CHUNK_MAX_TOKENS`; a single oversize unit (speaker turn
+  or clause included) is force-split at sentence boundaries (Section 6.1.2 step 4 /
+  6.1.3: "never split across chunks unless it individually exceeds 640 tokens").
+- Adjacent chunks *within one section_path* overlap by ~:data:`CHUNK_OVERLAP_RATIO`
+  of the target, snapped backward to a sentence boundary (step 3). Overlap never
+  bleeds across a section_path boundary — a new section, speaker, or clause starts
+  a fresh chunk.
+- ``section_path`` is the ``>``-joined heading trail (plus speaker/clause); text
+  before the first heading gets ``_preamble`` (step 6).
 - A trailing chunk under :data:`TAIL_MERGE_THRESHOLD` is merged backward into the
-  previous chunk *of the same section* when the result still fits the ceiling
+  previous chunk *of the same section_path* when the result still fits the ceiling
   (step 5); a whole section that is short stays its own chunk.
 - ``chunk_index`` is sequential across the whole document, 0-based (step 7).
 
@@ -42,6 +56,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import groupby
 
 import tiktoken
 
@@ -244,6 +259,120 @@ def _split_sentences(text: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Per-doc_type atomic units (Section 6.1.3).
+#
+# A doc-type unitizer turns one leaf-section body into a list of ``_DocUnit``s.
+# Each unit carries the chunkable ``text`` plus an optional ``section_suffix``
+# (the speaker label or clause number) appended to the section's heading path, so
+# the packer can group consecutive units by their FULL section_path — keeping a
+# chunk attributable to one speaker / one clause (Section 6.1.3) while still
+# packing short same-speaker / same-clause units together up to the budget.
+# ---------------------------------------------------------------------------
+
+# The doc types whose §6.1.3 atomic-unit rule refines the generic paragraph group.
+EARNINGS_CALL = "earnings_call"
+REGULATORY_ANNOUNCEMENT = "regulatory_announcement"
+
+# Earnings-call SPEAKER TURN: a line opening with ``**{label}:**`` starts a new
+# turn (Section 6.1.3's ``**Name — Role:**`` detector). Group 1 is the whole
+# ``{label}`` (the corpus's ``{Name} — {Role}``, em dash and all) appended to
+# ``section_path`` — the separator is not special-cased, so ``{Name} - {Role}`` or
+# any ``**text:**`` opener works too. Matched only at line start (``re.MULTILINE``):
+# the bold marker is the turn delimiter, never a mid-paragraph bold span.
+_SPEAKER_TURN_RE = re.compile(r"^\*\*([^*\n]+?):\*\*[ \t]*", re.MULTILINE)
+
+# Regulatory NUMBERED (sub-)CLAUSE: a line opening with ``N.`` / ``N.M.`` /
+# ``(N)`` style numbering (Section 6.1.3's ``^\(?\d+(\.\d+)*\)?[.)]\s`` detector).
+# Group 1 is the bare clause number (e.g. ``3.1``) appended to ``section_path``.
+# The top-level ``## N. Title`` clauses are already split by the heading stack, so
+# in practice this fires on the NESTED ``N.M.`` sub-clauses that live as paragraph
+# lines inside a section body.
+_CLAUSE_RE = re.compile(r"^\(?(\d+(?:\.\d+)*)\)?[.)][ \t]+", re.MULTILINE)
+
+
+@dataclass(frozen=True, slots=True)
+class _DocUnit:
+    """One atomic unit of a section body plus its ``section_path`` suffix.
+
+    ``section_suffix`` is ``""`` for the generic paragraph-group unit (the unit
+    inherits the section's heading path unchanged), or the speaker label / clause
+    number that §6.1.3 appends to the path for ``earnings_call`` /
+    ``regulatory_announcement``.
+    """
+
+    text: str
+    section_suffix: str
+
+
+def _generic_units(section_text: str) -> list[_DocUnit]:
+    """Paragraph-group units (the press_release/news/product_launch substrate)."""
+    return [_DocUnit(text=p, section_suffix="") for p in _split_paragraphs(section_text)]
+
+
+def _split_on_marker(section_text: str, marker_re: re.Pattern[str]) -> list[tuple[str, str]]:
+    """Split ``section_text`` at every ``marker_re`` line-start into (label, body).
+
+    Returns ``(captured_label, segment_text)`` for each marker occurrence, where
+    ``segment_text`` spans from one marker up to (but excluding) the next. Text
+    BEFORE the first marker is returned with an empty label so the caller can keep
+    it as an unlabelled unit (e.g. a clause section's lead-in paragraph). Returns
+    ``[]`` when the marker never matches, signalling the caller to fall back to the
+    generic paragraph split.
+    """
+    matches = list(marker_re.finditer(section_text))
+    if not matches:
+        return []
+    segments: list[tuple[str, str]] = []
+    # Any lead-in text before the first marker stays an unlabelled segment.
+    lead = section_text[: matches[0].start()].strip()
+    if lead:
+        segments.append(("", lead))
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(section_text)
+        body = section_text[match.start() : end].strip()
+        if body:
+            segments.append((match.group(1).strip(), body))
+    return segments
+
+
+def _speaker_turn_units(section_text: str) -> list[_DocUnit]:
+    """Earnings-call speaker-turn units (Section 6.1.3).
+
+    Each ``**{Name} — {Role}:**`` line opens a turn; the body (including the bold
+    speaker line) is the unit text and the ``{Name} — {Role}`` label is the
+    ``section_suffix``. A section with no speaker markers (e.g. a preamble note)
+    falls back to the generic paragraph split.
+    """
+    segments = _split_on_marker(section_text, _SPEAKER_TURN_RE)
+    if not segments:
+        return _generic_units(section_text)
+    return [_DocUnit(text=body, section_suffix=label) for label, body in segments]
+
+
+def _clause_units(section_text: str) -> list[_DocUnit]:
+    """Regulatory numbered-(sub)clause units (Section 6.1.3).
+
+    Each ``N.M.`` line opens a clause; the clause number is the ``section_suffix``.
+    A section with no numbered lines (e.g. ``## 2. Definitions`` whose body is a
+    single unnumbered paragraph) falls back to the generic paragraph split.
+    """
+    segments = _split_on_marker(section_text, _CLAUSE_RE)
+    if not segments:
+        return _generic_units(section_text)
+    return [_DocUnit(text=body, section_suffix=label) for label, body in segments]
+
+
+def _unitize(section_text: str, doc_type: str | None) -> list[_DocUnit]:
+    """Dispatch a section body to its §6.1.3 atomic-unit rule for ``doc_type``."""
+    if doc_type == EARNINGS_CALL:
+        return _speaker_turn_units(section_text)
+    if doc_type == REGULATORY_ANNOUNCEMENT:
+        return _clause_units(section_text)
+    # press_release / news_article / product_launch / None -> paragraph groups.
+    return _generic_units(section_text)
+
+
+# ---------------------------------------------------------------------------
 # Overlap.
 # ---------------------------------------------------------------------------
 
@@ -409,43 +538,71 @@ def _apply_tail_merge(chunk_texts: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def chunk_markdown(body_markdown: str, *, title: str | None = None) -> list[Chunk]:
+def _join_section_path(base: str, suffix: str) -> str:
+    """Append a §6.1.3 speaker/clause ``suffix`` to a section's heading path.
+
+    ``base`` is the leaf section's heading trail; ``suffix`` is the speaker label
+    or clause number (``""`` for a generic paragraph-group unit, which inherits the
+    base unchanged). A suffix on a ``_preamble`` base replaces the sentinel (a
+    labelled unit is no longer "before the first heading").
+    """
+    if not suffix:
+        return base
+    if base == PREAMBLE_SECTION_PATH:
+        return suffix
+    return f"{base}{_SECTION_SEP}{suffix}"
+
+
+def chunk_markdown(
+    body_markdown: str, *, title: str | None = None, doc_type: str | None = None
+) -> list[Chunk]:
     """Chunk ``body_markdown`` into token-bounded, heading-aware :class:`Chunk`s.
 
-    Section 6.1.2 algorithm. ``title`` is accepted for API symmetry with
-    :func:`embedding_input` and future doc-level hooks, but does **not** alter the
-    chunk text or ``section_path`` — the document's own ``# Title`` heading (when
-    present in ``body_markdown``) already becomes the root of every
+    Section 6.1.2 algorithm with the Section 6.1.3 per-``doc_type`` atomic-unit
+    rules: ``earnings_call`` splits each section into **speaker turns** (the
+    ``{Name} — {Role}`` label appended to ``section_path``), and
+    ``regulatory_announcement`` splits into **numbered (sub-)clauses** (the clause
+    number appended). ``doc_type`` ``None`` / ``press_release`` / ``news_article``
+    / ``product_launch`` use the generic **paragraph-group** substrate. Consecutive
+    units that share a full ``section_path`` (same heading AND same speaker/clause)
+    pack together up to the budget; a change of section, speaker, or clause starts a
+    fresh chunk, so a chunk is always attributable to one speaker / one clause
+    (Section 6.1.3).
+
+    ``title`` is accepted for API symmetry with :func:`embedding_input`, but does
+    **not** alter the chunk text or ``section_path`` — the document's own ``# Title``
+    heading (when present in ``body_markdown``) already becomes the root of every
     ``section_path`` via the heading stack. (The title is prepended only to the
     *embedding input*, never to the stored chunk text — Section 6.2.2.)
 
     Returns chunks with a contiguous ``chunk_index`` 0..n-1 in document order.
-    Overlap is applied only *within* a section; each new section starts a fresh
-    chunk. Returns ``[]`` for empty/whitespace-only input.
+    Overlap is applied only *within* one ``section_path``; each new section_path
+    starts a fresh chunk. Returns ``[]`` for empty/whitespace-only input.
     """
     _ = title  # documented no-op for chunk text; see docstring + embedding_input.
     chunks: list[Chunk] = []
     index = 0
     for section in parse_sections(body_markdown):
-        units = _split_paragraphs(section.text)
+        units = _unitize(section.text, doc_type)
         if not units:
             continue
-        # TODO(P3.1): replace this paragraph-group unitisation with the
-        # per-doc_type atomic-unit rules of Section 6.1.3 — earnings_call
-        # speaker-turn splitting (append speaker to section_path),
-        # regulatory_announcement numbered-clause splitting (append clause
-        # number), and press_release ``About `` trailer isolation. v1 uses the
-        # common paragraph-group substrate for all doc types.
-        for chunk_text in _pack_section(units):
-            chunks.append(
-                Chunk(
-                    chunk_index=index,
-                    text=chunk_text,
-                    token_count=count_tokens(chunk_text),
-                    section_path=section.section_path,
+        # Group CONSECUTIVE units that share a section_path suffix (same speaker /
+        # clause / generic), then pack each group independently so overlap and
+        # tail-merge stay within a single section_path and a chunk never spans two
+        # speakers or two clauses (Section 6.1.3).
+        for suffix, group in groupby(units, key=lambda u: u.section_suffix):
+            section_path = _join_section_path(section.section_path, suffix)
+            group_texts = [u.text for u in group]
+            for chunk_text in _pack_section(group_texts):
+                chunks.append(
+                    Chunk(
+                        chunk_index=index,
+                        text=chunk_text,
+                        token_count=count_tokens(chunk_text),
+                        section_path=section_path,
+                    )
                 )
-            )
-            index += 1
+                index += 1
     return chunks
 
 
@@ -481,6 +638,8 @@ __all__ = [
     "CHUNK_MAX_TOKENS",
     "TAIL_MERGE_THRESHOLD",
     "PREAMBLE_SECTION_PATH",
+    "EARNINGS_CALL",
+    "REGULATORY_ANNOUNCEMENT",
     "Chunk",
     "count_tokens",
     "parse_sections",

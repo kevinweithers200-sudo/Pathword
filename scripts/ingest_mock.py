@@ -8,6 +8,24 @@ Validate only (no DB writes, no OpenAI):
 Full ingest (P2.9 — drives the real pipeline through the admin API):
     uv run python scripts/ingest_mock.py
 
+Re-chunk + re-embed the live corpus (P3.1 — chunk-only migration, no re-extract):
+    $env:DATABASE_URL='postgresql+asyncpg://pathword:pathword@127.0.0.1:5432/pathword'
+    uv --project backend run python scripts/ingest_mock.py --reingest
+
+Re-ingest mode (``--reingest``, P3.1)
+-------------------------------------
+Re-runs ONLY the chunk + embed slice of the pipeline over every
+``status='processed'`` document, replacing its ``document_chunks`` with the output
+of the (now per-``doc_type``, §6.1.3) chunker and re-embedding via the configured
+provider. It does NOT re-run the four extraction calls and NEVER touches
+``extracted_entities`` / ``document_topics`` / ``events`` / ``documents.summary``
+/ ``documents.status`` — extraction is preserved exactly (changing the chunker
+cannot change document-level extraction, which reads the document text, not
+chunks). Idempotent: ``persist_chunks`` is delete-existing-then-insert per
+document, so re-running yields N rows, not 2N. Embedding-only cost (~$0.05 for the
+150-doc corpus, §6.2.4). It runs against the DB named by ``DATABASE_URL`` (host
+run) — NOT the admin API — and exits 0 iff every processed document re-chunked.
+
 Full ingest mode triggers ONE ingestion run for the seeded ``Mock Fixture Feed``
 source via the admin API (the same §7.8.1 path the demo curl uses), then TAILS
 the run's status (``GET /admin/ingestion/runs/{id}``) until it reaches a terminal
@@ -54,12 +72,16 @@ Running inside the backend/worker container:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
+import os
 import sys
 import time
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -71,7 +93,11 @@ _BACKEND = Path(__file__).resolve().parents[1] / "backend"
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
+from app.models.document import Document as _Document  # noqa: E402
 from app.schemas.mock_document import MockDocument  # noqa: E402
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -136,9 +162,7 @@ def _validate_mode(mock_dir: Path) -> None:
     # ------------------------------------------------------------------
     # 2. Collect doc files on disk
     # ------------------------------------------------------------------
-    disk_filenames: set[str] = {
-        p.name for p in mock_dir.glob("*.json") if p.name not in _EXCLUDE
-    }
+    disk_filenames: set[str] = {p.name for p in mock_dir.glob("*.json") if p.name not in _EXCLUDE}
 
     # ------------------------------------------------------------------
     # 3. Cross-check: disk vs manifest (orphans / missing)
@@ -177,8 +201,7 @@ def _validate_mode(mock_dir: Path) -> None:
         if actual_sha != expected_sha:
             checksum_failures += 1
             failures.append(
-                f"CHECKSUM MISMATCH {fname}: "
-                f"expected={expected_sha} actual={actual_sha}"
+                f"CHECKSUM MISMATCH {fname}: expected={expected_sha} actual={actual_sha}"
             )
             # Still attempt schema validation so we surface all failures.
 
@@ -233,9 +256,7 @@ def _login(client: httpx.Client, api_base: str) -> str:
     return str(token)
 
 
-def _trigger_run(
-    client: httpx.Client, api_base: str, token: str, *, limit: int, since: str
-) -> str:
+def _trigger_run(client: httpx.Client, api_base: str, token: str, *, limit: int, since: str) -> str:
     """Trigger one mock ingestion run; return its runId.
 
     On ``409 DUPLICATE_RESOURCE`` (a run is already ``running`` for the source),
@@ -254,8 +275,7 @@ def _trigger_run(
     if resp.status_code == 202:
         run_id = str(resp.json()["id"])
         print(
-            f"Triggered ingestion run {run_id} "
-            f"(connector=mock, limit={limit}, since={since}).",
+            f"Triggered ingestion run {run_id} (connector=mock, limit={limit}, since={since}).",
             flush=True,
         )
         return run_id
@@ -280,9 +300,7 @@ def _trigger_run(
     )
 
 
-def _get_run(
-    client: httpx.Client, api_base: str, token: str, run_id: str
-) -> dict[str, Any] | None:
+def _get_run(client: httpx.Client, api_base: str, token: str, run_id: str) -> dict[str, Any] | None:
     """Fetch one run's status payload (§7.8.2 ``GET /admin/ingestion/runs/{id}``).
 
     Returns ``None`` when the access token has expired (HTTP 401) so the caller
@@ -296,8 +314,7 @@ def _get_run(
         return None
     if resp.status_code != 200:
         raise SystemExit(
-            f"ERROR: status poll failed ({resp.status_code}) for run {run_id}: "
-            f"{resp.text[:300]}"
+            f"ERROR: status poll failed ({resp.status_code}) for run {run_id}: {resp.text[:300]}"
         )
     return resp.json()
 
@@ -431,6 +448,132 @@ def _print_final(run: dict[str, Any], expected_count: int, *, deadlined: bool) -
 
 
 # ---------------------------------------------------------------------------
+# Re-ingest mode (P3.1) — chunk-only re-process over the live corpus.
+# ---------------------------------------------------------------------------
+
+
+def _running_in_container() -> bool:
+    """True when this process appears to run inside a Docker container."""
+    return Path("/.dockerenv").exists() or bool(os.environ.get("PATHWORD_IN_CONTAINER"))
+
+
+def _is_container_hostname(url: str) -> bool:
+    """True when *url*'s host is ``postgres`` (the Compose service name)."""
+    try:
+        return urlparse(url).hostname == "postgres"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _resolve_database_url() -> str:
+    """Resolve the DB URL for the re-chunk (env var wins; guard the container host).
+
+    Mirrors ``scripts/seed.py`` / ``scripts/enqueue_ingestion.py``: ``DATABASE_URL``
+    wins, else the Settings fallback (repo-root ``.env``). If that yields the
+    in-container ``postgres`` host but we are NOT inside a container, exit with
+    guidance rather than hanging on a connect.
+    """
+    from app.core.config import get_settings
+
+    database_url = os.environ.get("DATABASE_URL") or get_settings().database_url
+    if not database_url:
+        raise SystemExit(
+            "ERROR: DATABASE_URL is not set. Export a host-accessible URL "
+            "(e.g. postgresql+asyncpg://pathword:pathword@127.0.0.1:5432/pathword) "
+            "or run inside the worker container."
+        )
+    if _is_container_hostname(database_url) and not _running_in_container():
+        raise SystemExit(
+            "ERROR: DATABASE_URL resolves to host 'postgres' (the Compose internal\n"
+            "hostname) but this is not running inside a container. Export a\n"
+            "host-accessible DATABASE_URL (host 127.0.0.1) or run via the worker\n"
+            "container."
+        )
+    return database_url
+
+
+async def _reingest_documents(
+    sessionmaker: async_sessionmaker[AsyncSession], provider: Any
+) -> tuple[int, int]:
+    """Re-chunk + re-embed every processed document; return (docs, total_chunks).
+
+    One committing transaction per document (so a failure mid-corpus leaves the
+    already-migrated docs durable and the run is resumable). Each document's chunks
+    are replaced via ``persist_chunks`` (delete-then-insert), and no extraction row
+    is touched.
+    """
+    from app.rag.rechunk import iter_processed_documents, rechunk_document
+
+    async with sessionmaker() as session:
+        documents = await iter_processed_documents(session)
+
+    total_docs = len(documents)
+    total_chunks = 0
+    print(f"Re-chunking {total_docs} processed documents (chunk+embed only)...", flush=True)
+
+    for i, doc in enumerate(documents, start=1):
+        # A fresh session per document keeps each a self-contained unit of work.
+        async with sessionmaker() as session:
+            # Re-load the row in THIS session (the list was read in another).
+            document = await session.get(_Document, doc.id)
+            if document is None:  # pragma: no cover — just read it above
+                continue
+            result = await rechunk_document(provider, session, document, trace_id=str(uuid.uuid4()))
+            await session.commit()
+        total_chunks += result.chunk_count
+        if i % 10 == 0 or i == total_docs:
+            print(
+                f"  [{i:3d}/{total_docs}] {result.chunk_count:2d} chunks  "
+                f"({document.doc_type})  {document.title[:48]}",
+                flush=True,
+            )
+
+    return total_docs, total_chunks
+
+
+async def _reingest() -> None:
+    """Drive the P3.1 chunk-only re-process over the live corpus.
+
+    Builds the configured provider (wired to a DB ``llm_calls`` recorder so the
+    embedding calls are recorded), re-chunks + re-embeds every processed document,
+    and prints a canonical summary. Exits 0 iff every processed document re-chunked
+    (non-zero chunk count for a non-empty corpus).
+    """
+    from app.core.db import dispose_engine, get_sessionmaker, init_engine
+    from app.llm import SqlAlchemyLLMCallRecorder, get_provider, reset_provider
+
+    # Resolve + apply the DB URL BEFORE the engine is built (init_engine reads it
+    # via Settings, which honours the DATABASE_URL env var).
+    database_url = _resolve_database_url()
+    os.environ["DATABASE_URL"] = database_url
+
+    init_engine()
+    sessionmaker = get_sessionmaker()
+    reset_provider()
+    provider = get_provider(SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker))
+
+    start = time.monotonic()
+    try:
+        total_docs, total_chunks = await _reingest_documents(sessionmaker, provider)
+    finally:
+        await dispose_engine()
+        reset_provider()
+
+    elapsed = time.monotonic() - start
+    print(
+        f"Re-ingest complete: {total_docs} documents re-chunked, "
+        f"{total_chunks} chunks in {elapsed:.1f}s",
+        flush=True,
+    )
+    if total_docs > 0 and total_chunks == 0:
+        print(
+            "FAILED: documents were found but zero chunks were produced.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -449,6 +592,13 @@ def main() -> None:
         "--validate-first",
         action="store_true",
         help="Run validation before triggering the ingest (full-ingest path only).",
+    )
+    parser.add_argument(
+        "--reingest",
+        action="store_true",
+        help="Re-chunk + re-embed every processed document in-place (P3.1 chunk-only "
+        "migration). Replaces document_chunks via the per-doc_type chunker; preserves "
+        "all extraction. Runs against DATABASE_URL (host run), not the admin API.",
     )
     parser.add_argument(
         "--mock-dir",
@@ -483,6 +633,10 @@ def main() -> None:
 
     if args.validate_only:
         _validate_mode(args.mock_dir)
+        return
+
+    if args.reingest:
+        asyncio.run(_reingest())
         return
 
     if args.validate_first:

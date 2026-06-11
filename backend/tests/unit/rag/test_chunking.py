@@ -17,6 +17,7 @@ press_release, one earnings_call) chunk into something reasonable.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,9 @@ import pytest
 from app.rag.chunking import (
     CHUNK_MAX_TOKENS,
     CHUNK_OVERLAP_TOKENS,
+    EARNINGS_CALL,
     PREAMBLE_SECTION_PATH,
+    REGULATORY_ANNOUNCEMENT,
     TAIL_MERGE_THRESHOLD,
     Chunk,
     _overlap_prefix,  # noqa: PLC2701 – needed for adversarial budget tests
@@ -438,15 +441,195 @@ def test_chunk_markdown_is_deterministic() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_earnings_call_section_paths_track_speakers_headings() -> None:
-    """The earnings_call doc's section_path tracks its ## headings (v1).
+def test_earnings_call_section_paths_track_headings_generic() -> None:
+    """With NO ``doc_type``, the earnings_call doc's section_path tracks ## headings.
 
-    v1 does NOT split by speaker turn (that is P3.1); it splits on the markdown
-    ``##`` headings ("Prepared Remarks", "Q&A"). This test pins the v1 behaviour
-    so the P3.1 quality pass has a clear before/after.
+    The generic (``doc_type=None``) path does NOT split by speaker turn — it splits
+    on the markdown ``##`` headings ("Prepared Remarks", "Q&A"). This pins the
+    generic behaviour; the speaker-turn split is exercised by the P3.1 tests below
+    when ``doc_type=EARNINGS_CALL`` is passed.
     """
     doc = _load_mock("2026-05-04_earnings_call_chime_chime-q2-2026-earnings-call.json")
     chunks = chunk_markdown(str(doc["body_markdown"]), title=str(doc["title"]))
     paths = {c.section_path for c in chunks}
     assert "Chime Q2 2026 Earnings Call > Prepared Remarks" in paths
     assert "Chime Q2 2026 Earnings Call > Q&A" in paths
+    # Generic path: no speaker label is appended to any section_path.
+    assert all(" — " not in p for p in paths), paths
+
+
+# ---------------------------------------------------------------------------
+# P3.1 — per-doc_type atomic-unit rules (Section 6.1.3).
+# ---------------------------------------------------------------------------
+
+
+def test_earnings_call_splits_on_speaker_turn() -> None:
+    """``doc_type=earnings_call`` splits each section by speaker turn (§6.1.3).
+
+    Each ``**{Name} — {Role}:**`` turn becomes its own chunk (turns here are short
+    and each speaker appears once consecutively), the speaker label is appended to
+    ``section_path``, and a chunk never mixes two different speakers' bold lines.
+    """
+    doc = _load_mock("2026-05-04_earnings_call_chime_chime-q2-2026-earnings-call.json")
+    title = str(doc["title"])
+    chunks = chunk_markdown(str(doc["body_markdown"]), title=title, doc_type=EARNINGS_CALL)
+    paths = {c.section_path for c in chunks}
+
+    # Speaker label is appended under the heading (Prepared Remarks / Q&A).
+    assert (
+        "Chime Q2 2026 Earnings Call > Prepared Remarks > Lena Sandoval — Chief Executive Officer"
+        in paths
+    )  # noqa: E501
+    assert "Chime Q2 2026 Earnings Call > Q&A > Maya Reyes — Sequoia Lane Advisors" in paths
+    # Every chunk's path roots at the H1 title and names exactly one speaker.
+    assert all(p.startswith(title) for p in paths), paths
+
+    # A chunk must not span two DISTINCT speaker bold-lines (one speaker per chunk).
+    speaker_line = re.compile(r"^\*\*([^*\n]+?):\*\*", re.MULTILINE)
+    for c in chunks:
+        speakers = set(speaker_line.findall(c.text))
+        assert len(speakers) <= 1, (c.chunk_index, speakers)
+
+    # The speaker named in the section_path matches the speaker inside the chunk.
+    for c in chunks:
+        leaf = c.section_path.split(" > ")[-1]
+        if " — " in leaf:  # a speaker-labelled chunk
+            assert f"**{leaf}:**" in c.text, (c.chunk_index, leaf)
+
+    # More chunks than the generic 2-heading split (one per speaker turn).
+    generic = chunk_markdown(str(doc["body_markdown"]), title=title)
+    assert len(chunks) > len(generic)
+    for c in chunks:
+        assert c.token_count <= CHUNK_MAX_TOKENS
+
+
+def test_earnings_call_same_speaker_runs_pack_together() -> None:
+    """Consecutive turns by the SAME speaker pack into one chunk; a different
+    speaker starts a fresh chunk (§6.1.3 — short same-speaker turns may pack)."""
+    body = (
+        "# Call\n\n"
+        "## Q&A\n\n"
+        "**Jane Roe — Analyst:** First short question about margins.\n\n"
+        "**Jane Roe — Analyst:** A quick follow-up on the same topic.\n\n"
+        "**John Doe — CFO:** Thanks Jane, here is the answer to both.\n"
+    )
+    chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
+    jane = [c for c in chunks if c.section_path.endswith("Jane Roe — Analyst")]
+    john = [c for c in chunks if c.section_path.endswith("John Doe — CFO")]
+    # Jane's two consecutive short turns pack into ONE chunk (same speaker).
+    assert len(jane) == 1, [c.text for c in jane]
+    assert "First short question" in jane[0].text
+    assert "quick follow-up" in jane[0].text
+    # John is a distinct speaker → a separate chunk.
+    assert len(john) == 1
+    assert "John Doe" not in jane[0].text
+
+
+def test_earnings_call_preamble_without_speaker_falls_back() -> None:
+    """A section with no speaker markers falls back to the generic paragraph split.
+
+    The earnings_call splitter must not drop content that precedes the first
+    ``**Speaker:**`` line (e.g. a disclaimer paragraph under a heading).
+    """
+    body = (
+        "# Call\n\n"
+        "## Prepared Remarks\n\n"
+        "All figures are illustrative; this is synthetic demonstration content.\n\n"
+        "**Lena Sandoval — Chief Executive Officer:** We had a strong quarter.\n"
+    )
+    chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
+    all_text = "\n".join(c.text for c in chunks)
+    assert "All figures are illustrative" in all_text
+    assert any(c.section_path.endswith("Lena Sandoval — Chief Executive Officer") for c in chunks)
+
+
+def test_regulatory_splits_on_numbered_clause() -> None:
+    """``doc_type=regulatory_announcement`` splits nested ``N.M.`` sub-clauses (§6.1.3).
+
+    The corpus's ``## 3. Requirements`` body holds ``3.1`` and ``3.2`` as separate
+    numbered lines; each becomes a distinct unit with the clause number appended to
+    ``section_path`` (the §6.1.2 ``... > 3. Requirements > 3.1`` form).
+    """
+    doc = _load_mock(
+        "2026-03-10_regulatory_announcement_cfpb_regulators-approve-industry-s-expanded-banking.json"
+    )
+    title = str(doc["title"])
+    chunks = chunk_markdown(
+        str(doc["body_markdown"]), title=title, doc_type=REGULATORY_ANNOUNCEMENT
+    )
+    paths = {c.section_path for c in chunks}
+
+    # The nested sub-clauses get their clause number appended under the ## heading.
+    assert f"{title} > 3. Requirements > 3.1" in paths
+    assert f"{title} > 3. Requirements > 3.2" in paths
+
+    # 3.1 and 3.2 land in DIFFERENT chunks (each clause is its own atomic unit).
+    c31 = next(c for c in chunks if c.section_path.endswith("> 3.1"))
+    c32 = next(c for c in chunks if c.section_path.endswith("> 3.2"))
+    assert c31.chunk_index != c32.chunk_index
+    assert "graph-based detection" in c31.text  # 3.1's distinctive text
+    assert "graph-based detection" not in c32.text
+
+    # Top-level ## N. headings are still present (the heading split is preserved).
+    assert f"{title} > 1. Purpose and Scope" in paths
+    assert f"{title} > 2. Definitions" in paths
+    for c in chunks:
+        assert c.token_count <= CHUNK_MAX_TOKENS
+        assert c.token_count > 0
+
+
+def test_regulatory_section_without_numbering_falls_back() -> None:
+    """A clause section whose body has no numbered lines uses the paragraph split.
+
+    ``## 2. Definitions`` is a single unnumbered paragraph: it must still chunk
+    (under the heading path, no clause suffix), not vanish.
+    """
+    doc = _load_mock(
+        "2026-03-10_regulatory_announcement_cfpb_regulators-approve-industry-s-expanded-banking.json"
+    )
+    title = str(doc["title"])
+    chunks = chunk_markdown(
+        str(doc["body_markdown"]), title=title, doc_type=REGULATORY_ANNOUNCEMENT
+    )
+    defs = [c for c in chunks if c.section_path == f"{title} > 2. Definitions"]
+    assert len(defs) == 1
+    assert "covered institution" in defs[0].text
+
+
+def test_generic_doc_types_unchanged_by_doc_type_param() -> None:
+    """press_release / news_article / product_launch are byte-identical with or
+    without ``doc_type`` (the §6.1.3 paragraph-group substrate — regression)."""
+    doc = _load_mock(
+        "2026-06-03_press_release_stripe_stripe-introduces-lumenguard-an-ai-powered-fraud.json"
+    )
+    body = str(doc["body_markdown"])
+    title = str(doc["title"])
+    baseline = chunk_markdown(body, title=title)
+    for dt in ("press_release", "news_article", "product_launch"):
+        assert chunk_markdown(body, title=title, doc_type=dt) == baseline, dt
+
+
+def test_earnings_call_chunking_is_deterministic() -> None:
+    """The speaker-turn path is pure: two calls yield identical Chunk lists."""
+    doc = _load_mock("2026-05-04_earnings_call_chime_chime-q2-2026-earnings-call.json")
+    body = str(doc["body_markdown"])
+    title = str(doc["title"])
+    first = chunk_markdown(body, title=title, doc_type=EARNINGS_CALL)
+    second = chunk_markdown(body, title=title, doc_type=EARNINGS_CALL)
+    assert first == second
+    assert [c.chunk_index for c in first] == list(range(len(first)))
+
+
+def test_oversize_speaker_turn_force_split_under_ceiling() -> None:
+    """A single speaker turn > 640 tokens is force-split, each piece ≤ ceiling, and
+    every piece keeps that speaker's section_path (§6.1.3 step-4 carve-out)."""
+    long_turn = " ".join(
+        f"This is sentence {i} of a very long monologue with filler words to grow tokens."
+        for i in range(120)
+    )
+    body = f"# Call\n\n## Prepared Remarks\n\n**Olivia Moreau — CFO:** {long_turn}\n"
+    chunks = chunk_markdown(body, title="Call", doc_type=EARNINGS_CALL)
+    turn_chunks = [c for c in chunks if c.section_path.endswith("Olivia Moreau — CFO")]
+    assert len(turn_chunks) >= 2  # the oversize turn was split
+    for c in turn_chunks:
+        assert c.token_count <= CHUNK_MAX_TOKENS, c.token_count
