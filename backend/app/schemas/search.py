@@ -16,8 +16,11 @@ Request hierarchy
                 ``from``/``to`` dates — matching :class:`RetrievalFilters`'s shape
                 exactly, so the router passes them straight through (no adaptation).
   ``top_k``   — how many fused results to return (``topK`` on the wire; default 24;
-                clamped to [1, 24]).
-  ``rerank``  — flag accepted for forward-compat with P3.4; no-op in P3.3.
+                clamped to [1, 24]). When ``rerank=true`` the reranked output is
+                additionally capped at 8 (the §6.3.2 generation budget).
+  ``rerank``  — when true, the gpt-5-mini listwise reranker (§6.3.3) re-scores the
+                fused top-24 and returns the reranked top-≤8 with ``scores.rerank``
+                populated; default false returns the fused RRF order.
 
 Response hierarchy
 ------------------
@@ -90,17 +93,17 @@ class SearchRequest(ApiModel):
     trimming). ``topK`` defaults to ``FUSED_K=24`` and is clamped to [1, 24]
     rather than rejected — the frontend should never need to send >24.
 
-    ``rerank`` is accepted for forward-compat with P3.4 (the gpt-5-mini reranker
-    step). P3.3 accepts the flag and records it but does NOT rerank — the fused
-    RRF results are returned as-is, and ``scores.rerank`` stays ``null``. P3.4
-    will honor the flag.
+    ``rerank`` toggles the gpt-5-mini listwise reranker (§6.3.3, P3.4). When true
+    (and the ``RERANK_ENABLED`` flag is on), the fused top-24 candidates are
+    re-scored for relevance and the response carries the reranked top-≤8 with
+    ``scores.rerank`` populated; when false (default) the fused RRF order is
+    returned as-is and ``scores.rerank`` stays ``null``. A rerank failure falls
+    back to the RRF cut, so the flag never makes a request fail.
     """
 
     query: Annotated[str, Field(min_length=1, max_length=_MAX_QUERY_LEN)]
     filters: SearchFilters | None = None
     top_k: Annotated[int, Field(ge=1, le=_MAX_TOP_K)] = _DEFAULT_TOP_K
-    # TODO(P3.4): when rerank=True, pass candidates through the gpt-5-mini
-    # reranker and surface scores.rerank in each SearchResult.
     rerank: bool = False
 
 
@@ -114,7 +117,9 @@ class SearchScores(ApiModel):
     ``full_text`` ← ``candidate.fts_rank_score`` (``ts_rank_cd``; ``None`` for a
                     vector-only hit).
     ``fused``     ← ``candidate.rrf_score`` (raw RRF score, ``Σ 1/(60+rank)``).
-    ``rerank``    ← ``None`` until P3.4 wires the gpt-5-mini reranker.
+    ``rerank``    ← the 0–1 normalized gpt-5-mini relevance grade (§6.3.3) when the
+                    result was reranked (``rerank=true``); ``None`` otherwise
+                    (rerank not requested / disabled / fell back to the RRF cut).
     """
 
     vector: float | None = None

@@ -31,8 +31,16 @@ a trailing ``…`` ellipsis when the text is longer.
 
 Rerank flag
 -----------
-``rerank`` is accepted for forward-compat with P3.4 (the gpt-5-mini reranker
-step); P3.3 ignores it.  P3.4 will honor it.
+When ``rerank=true`` (and the ``RERANK_ENABLED`` feature flag is on, §6.3.3), the
+fused top-24 candidates are passed through the gpt-5-mini listwise reranker
+(:func:`app.rag.rerank.rerank_candidates_with_scores`) — one structured-output
+call that grades each candidate 0–3 for relevance — and the results are returned
+in the reranked order (relevance desc, RRF score as the tie-break), narrowed to at
+most 8, with ``scores.rerank`` populated (the 0–1 normalized grade).  When
+``rerank=false`` the fused RRF order is returned as-is and ``scores.rerank`` stays
+``null``.  A rerank failure is non-fatal: the reranker falls back to the RRF cut
+(see :func:`app.rag.rerank.rerank_candidates_with_scores`), so a rerank outage
+never breaks search.
 """
 
 from __future__ import annotations
@@ -47,6 +55,7 @@ from fastapi import APIRouter, Depends, Request
 from app.api.deps import CurrentUser, DbSession
 from app.core.errors import INTERNAL_ERROR, ApiError
 from app.llm.provider import LLMCallContext, LLMProvider
+from app.rag.rerank import RERANK_TOP_N, rerank_candidates_with_scores
 from app.rag.retrieval import (
     FTS_K,
     FUSED_K,
@@ -101,13 +110,18 @@ def _make_excerpt(text: str) -> str:
     return text[:_EXCERPT_CHARS] + "…"
 
 
-def _candidate_to_result(candidate: RetrievalCandidate, *, rank: int) -> SearchResult:
+def _candidate_to_result(
+    candidate: RetrievalCandidate, *, rank: int, rerank: float | None = None
+) -> SearchResult:
     """Map one :class:`~app.rag.retrieval.RetrievalCandidate` to a §7.4.4 ``SearchResult``.
 
-    ``rank`` is the 1-based position of this candidate in the fused-ordered results.
-    The arm scores become the nested ``scores`` object (``vector`` = cosine similarity
-    or ``None`` for an FTS-only hit, ``fullText`` = ``ts_rank_cd`` or ``None`` for a
-    vector-only hit, ``fused`` = the RRF score, ``rerank`` = ``None`` until P3.4).
+    ``rank`` is the 1-based position of this candidate in the result order (the
+    reranked order when ``rerank=true``, else the fused RRF order). The arm scores
+    become the nested ``scores`` object (``vector`` = cosine similarity or ``None``
+    for an FTS-only hit, ``fullText`` = ``ts_rank_cd`` or ``None`` for a
+    vector-only hit, ``fused`` = the RRF score). ``rerank`` is the 0–1 normalized
+    gpt-5-mini relevance grade (§6.3.3) when the candidate was reranked, else
+    ``None`` (rerank disabled, not requested, or fell back to the RRF cut).
     """
     return SearchResult(
         rank=rank,
@@ -124,7 +138,7 @@ def _candidate_to_result(candidate: RetrievalCandidate, *, rank: int) -> SearchR
             vector=candidate.vector_score,
             full_text=candidate.fts_rank_score,
             fused=candidate.rrf_score,
-            rerank=None,  # TODO(P3.4): the gpt-5-mini rerank score.
+            rerank=rerank,
         ),
         url=candidate.url,
     )
@@ -194,27 +208,29 @@ async def search(
     4. Returns at most ``body.top_k`` results, fused-score descending, each with a
        1-based ``rank`` and the nested ``scores`` breakdown.
 
-    The ``rerank`` flag is accepted but ignored in P3.3 (``scores.rerank`` is
-    ``null``).  P3.4 will wire the gpt-5-mini reranker when ``rerank=True``.
+    When ``rerank=True`` the fused top-24 are passed through the gpt-5-mini
+    listwise reranker (one structured-output call) and returned in reranked order
+    (≤8 results), each with ``scores.rerank`` populated; ``rerank=False`` returns
+    the fused RRF order with ``scores.rerank`` ``null``.  A rerank failure falls
+    back to the RRF cut (non-fatal — §6.3.3).
 
     A transient embedding failure (:class:`~app.llm.provider.LLMRetryableError`)
     surfaces as a 503 envelope and a terminal one as 502/500 — see the
     ``LLMProviderError`` handler registered in :mod:`app.core.errors`.
 
     ``took_ms`` measures the full handler wall-clock time (embedding + SQL +
-    serialization) via ``time.perf_counter``.
+    optional rerank + serialization) via ``time.perf_counter``.
     """
     started = time.perf_counter()
 
-    # Build a fresh trace id for this search request so the embedding llm_calls
-    # row is attributed to this specific search invocation.
+    # Build a fresh trace id for this search request so the embedding (and, when
+    # requested, the rerank) llm_calls rows are attributed to this invocation and
+    # join on the same trace_id. The embedding call uses node='retrieve'.
     trace_id = str(uuid.uuid4())
     ctx = LLMCallContext(trace_id=trace_id, agent="search", node="retrieve")
 
     filters = _build_filters(body)
 
-    # TODO(P3.4): if body.rerank is True, pass the fused candidates through the
-    # gpt-5-mini reranker and re-sort by rerank score before slicing to limit.
     candidates = await embed_and_search(
         provider,
         session,
@@ -226,12 +242,30 @@ async def search(
         fused_k=FUSED_K,
     )
 
-    # Slice to the requested topK (candidates are already RRF-score-descending
-    # from the SQL; body.top_k is validated [1, FUSED_K] by the schema).
-    top = candidates[: body.top_k]
+    if body.rerank:
+        # Rerank the fused top-24 (the 24-in/8-out contract): narrow to at most
+        # min(topK, 8). The rerank call is its own llm_calls row (node='rerank',
+        # same trace_id). A rerank failure degrades to the RRF cut inside the
+        # reranker, so this never breaks search.
+        rerank_ctx = LLMCallContext(trace_id=trace_id, agent="search", node="rerank")
+        reranked = await rerank_candidates_with_scores(
+            provider,
+            candidates,
+            query=body.query,
+            ctx=rerank_ctx,
+            top_n=min(body.top_k, RERANK_TOP_N),
+        )
+        results = [
+            _candidate_to_result(item.candidate, rank=i, rerank=item.relevance)
+            for i, item in enumerate(reranked, start=1)
+        ]
+    else:
+        # No rerank: slice to the requested topK (candidates are already
+        # RRF-score-descending from the SQL; body.top_k is validated [1, FUSED_K]
+        # by the schema). scores.rerank stays null.
+        top = candidates[: body.top_k]
+        results = [_candidate_to_result(c, rank=i) for i, c in enumerate(top, start=1)]
 
-    # rank is the 1-based position in the fused-ordered results (§7.4.4).
-    results = [_candidate_to_result(c, rank=i) for i, c in enumerate(top, start=1)]
     took_ms = int((time.perf_counter() - started) * 1000)
 
     await logger.ainfo(

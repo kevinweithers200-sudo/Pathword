@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     # The LLM backend the provider factory selects; "openai" is the only MVP value.
     llm_provider: str = "openai"
+    # Feature flag for the optional gpt-5-mini listwise reranker (§6.3.3). When
+    # True (the default), the ``rerank`` stage scores the fused top-24 candidates
+    # with ModelRole.RERANK and keeps the best 8; when False it is a pass-through
+    # RRF cut to 8. Read by ``app.rag.rerank`` (RERANK_ENABLED). A rerank failure
+    # always falls back to the RRF cut, so this only toggles the LLM round-trip.
+    rerank_enabled: bool = True
     database_url: str = ""
     # SQLAlchemy connection-pool sizing for the shared async engine (init_engine).
     # Sized for the WORKER, whose demand is the worst case (IMPORTANT I1): at

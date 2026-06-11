@@ -434,19 +434,87 @@ async def test_search_rerank_flag_accepted(
     search_client: httpx.AsyncClient,
     analyst_token: str,
 ) -> None:
-    """``rerank: true`` is accepted (P3.3 ignores it, P3.4 will honor it)."""
+    """``rerank: true`` is accepted and honored (P3.4): 200, ≤8 results.
+
+    Uses the real provider against the live corpus (one cheap gpt-5-mini rerank
+    call). Asserts only the wiring contract that holds regardless of the corpus:
+    a 200 with the §7.4.4 shape and the reranked output narrowed to ≤ min(topK, 8).
+    The richer "scores.rerank populated + order reflects rerank" assertion is
+    covered spend-free by :func:`test_search_rerank_populates_scores_with_fake`.
+    """
     resp = await search_client.post(
         "/api/v1/search",
         json={"query": "AI fraud detection launch", "topK": 5, "rerank": True},
         headers=_auth(analyst_token),
     )
-    # Must not 422 or 500; results shape is the same as without rerank, and
-    # scores.rerank stays null in P3.3.
-    assert resp.status_code == 200
+    assert resp.status_code == 200, f"expected 200, got {resp.status_code}: {resp.text}"
     body = resp.json()
     assert "results" in body
+    # rerank narrows to at most min(topK, 8).
+    assert len(body["results"]) <= 5
     for r in body["results"]:
-        assert r["scores"]["rerank"] is None, "rerank stays null in P3.3"
+        assert set(r["scores"].keys()) == {"vector", "fullText", "fused", "rerank"}
+
+
+async def test_search_rerank_populates_scores_with_fake(
+    live_engine: AsyncEngine,
+    analyst_token: str,
+) -> None:
+    """``rerank: true`` populates ``scores.rerank`` and applies the reranked order.
+
+    Spend-free: a :class:`~tests.fakes.fake_provider.FakeLLMProvider` supplies a
+    deterministic pseudo-embedding for the query (so the vector arm runs against
+    the live corpus) AND a canned ``search::rerank`` ranking, so this exercises the
+    full ``/search`` rerank wiring (router → ``rerank_candidates_with_scores`` →
+    ``scores.rerank``) with no OpenAI call. The FTS arm matches the real query text,
+    so the live corpus returns candidates to rerank.
+    """
+    from tests.fakes.fake_provider import FakeLLMProvider
+
+    # Grade enough candidates that the reranked top is well-defined; extra/omitted
+    # indices are tolerated by the reranker (index robustness).
+    ranking = {"ranking": [{"candidate_index": i, "relevance": (i % 4)} for i in range(24)]}
+    fake = FakeLLMProvider(structured={"search::rerank": ranking})
+
+    maker = async_sessionmaker(live_engine, expire_on_commit=False, autoflush=False)
+    app = create_app()
+
+    async def _override_session() -> AsyncIterator[AsyncSession]:
+        async with maker() as session:
+            yield session
+
+    async def _override_provider() -> object:
+        return fake
+
+    app.dependency_overrides[get_db_session] = _override_session
+    app.dependency_overrides[get_provider] = _override_provider
+    try:
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/search",
+                json={"query": "AI fraud detection launch banking", "topK": 8, "rerank": True},
+                headers=_auth(analyst_token),
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200, f"expected 200, got {resp.status_code}: {resp.text}"
+    results = resp.json()["results"]
+    assert len(results) <= 8
+    if not results:
+        pytest.skip("live corpus returned no candidates for the probe query")
+    # scores.rerank is populated (a 0-1 float) for every reranked result.
+    for r in results:
+        rr = r["scores"]["rerank"]
+        assert rr is not None, "scores.rerank must be populated when rerank=true"
+        assert 0.0 <= rr <= 1.0, f"rerank score out of [0,1]: {rr}"
+    # The order reflects the rerank grades: rerank scores are non-increasing
+    # (relevance desc is the primary sort key).
+    rerank_scores = [r["scores"]["rerank"] for r in results]
+    assert rerank_scores == sorted(rerank_scores, reverse=True), (
+        f"results not ordered by rerank score desc: {rerank_scores}"
+    )
 
 
 # ---------------------------------------------------------------------------

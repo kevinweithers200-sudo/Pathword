@@ -1,5 +1,20 @@
 {
-  "_comment": "Canned structured payloads for FakeLLMProvider.complete_structured(), keyed by '<agent>::<node>'. Each value is the raw dict the fake validates against the requested pydantic schema (app/schemas/extraction.py) and returns as a typed instance. Shapes must match the schema for the node that consumes them; closed-enum fields use the exact DB enum / 10-topic-taxonomy values. The same payload is returned for every document (the fake keys on (agent, node), not on doc content), so values are realistic-but-generic over the 3 ingestion test docs. No model names appear here.",
+  "_comment": "Canned structured payloads for FakeLLMProvider.complete_structured(), keyed by '<agent>::<node>'. Each value is the raw dict the fake validates against the requested pydantic schema (app/schemas/extraction.py for the ingestion nodes; app/rag/rerank.py RerankResult for the rerank node) and returns as a typed instance. Shapes must match the schema for the node that consumes them; closed-enum fields use the exact DB enum / 10-topic-taxonomy values. The same payload is returned for every call (the fake keys on (agent, node), not on content), so values are realistic-but-generic. No model names appear here.",
+  "research_agent::rerank": {
+    "ranking": [
+      { "candidate_index": 0, "relevance": 2 },
+      { "candidate_index": 1, "relevance": 3 },
+      { "candidate_index": 2, "relevance": 1 },
+      { "candidate_index": 3, "relevance": 0 }
+    ]
+  },
+  "search::rerank": {
+    "ranking": [
+      { "candidate_index": 0, "relevance": 1 },
+      { "candidate_index": 1, "relevance": 3 },
+      { "candidate_index": 2, "relevance": 2 }
+    ]
+  },
   "ingestion_pipeline::extract_metadata": {
     "summary": "A fintech competitor launched an AI-driven product, expanding its lending and fraud-detection capabilities. The move intensifies competition across embedded-finance segments.",
     "language": "en",
