@@ -27,6 +27,7 @@ from app.api.v1.routers import documents as documents_router
 from app.api.v1.routers import events as events_router
 from app.api.v1.routers import insights as insights_router
 from app.api.v1.routers import search as search_router
+from app.api.v1.routers import topics as topics_router
 from app.api.v1.routers import trends as trends_router
 from app.api.v1.routers import users as users_router
 from app.core.config import Settings, get_settings
@@ -43,6 +44,7 @@ router.include_router(events_router.router, prefix="/events", tags=["events"])
 router.include_router(documents_router.router, prefix="/documents", tags=["documents"])
 router.include_router(competitors_router.router, prefix="/competitors", tags=["competitors"])
 router.include_router(trends_router.router, prefix="/trends", tags=["trends"])
+router.include_router(topics_router.router, prefix="/topics", tags=["topics"])
 router.include_router(insights_router.router, prefix="/insights", tags=["insights"])
 router.include_router(alerts_router.router, prefix="/alerts", tags=["alerts"])
 router.include_router(alert_rules_router.router, prefix="/alert-rules", tags=["alert-rules"])

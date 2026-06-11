@@ -4392,6 +4392,21 @@ of the frontend feed/detail tasks, so Phase 5 is genuinely "live against the rea
 - Schemas added to `app/schemas/reads.py`: `DocumentListItem`, `DocumentEntityItem`,
   `DocumentTopicItem`, `DocumentDetail`. Tests: `tests/integration/test_documents_endpoints.py`.
 
+#### Plan amendment (P5.0c — topics list + trend evidence detail; reconciled 2026-06-11)
+
+Two further reads the Phase-5 pages need that the Phase-4 surface lacked:
+
+- `GET /topics` (`app/api/v1/routers/topics.py`) — the fixed 10-topic taxonomy with
+  per-topic document counts, for the `/feed` topic filter dropdown. Plain list (not
+  paginated): the taxonomy is tiny.
+- `GET /trends/{id}` (`TrendDetail`) — a trend plus its `trend_documents` evidence
+  (resolved to documents + competitor name) for the `/trends` evidence drawer; unknown
+  id → `404 TREND_NOT_FOUND`. Both the list and detail now carry a `velocitySeries`
+  (daily in-window document counts for the trend's topic/competitor, 0-filled to the
+  window length) that backs the trend-card sparkline — one bounded query per trend.
+- Schemas added: `TopicResponse`, `TrendEvidenceItem`, `TrendDetail`, plus
+  `velocitySeries` on `TrendResponse`. Tests: `tests/integration/test_topics_trends_endpoints.py`.
+
 #### End-of-phase demo script
 
 1. Full walkthrough as `exec@pathword.local`: briefing → drill into a cited document → competitor timeline → acknowledge an alert.

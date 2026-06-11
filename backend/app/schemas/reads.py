@@ -14,6 +14,16 @@ from typing import Any
 from app.schemas.common import ApiModel
 
 
+class TopicResponse(ApiModel):
+    """One ``topics`` row for ``GET /api/v1/topics`` (feed/filter options, §7.6)."""
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    description: str
+    document_count: int
+
+
 class TrendResponse(ApiModel):
     id: uuid.UUID
     title: str
@@ -27,6 +37,42 @@ class TrendResponse(ApiModel):
     competitor_id: uuid.UUID | None
     first_detected_at: datetime
     last_evaluated_at: datetime
+    # Per-day in-window document counts for the card sparkline (oldest→newest).
+    velocity_series: list[int]
+    created_at: datetime
+
+
+class TrendEvidenceItem(ApiModel):
+    """A document linked to a trend via ``trend_documents`` (the evidence drawer, §4.5)."""
+
+    document_id: uuid.UUID
+    title: str
+    doc_type: str
+    published_at: datetime
+    competitor_id: uuid.UUID | None
+    competitor_name: str | None
+    weight: float
+
+
+class TrendDetail(ApiModel):
+    """``GET /api/v1/trends/{id}`` — a trend + its evidence documents (§4.5)."""
+
+    id: uuid.UUID
+    title: str
+    description: str
+    status: str
+    z_score: float
+    doc_count: int
+    window_start: date
+    window_end: date
+    topic_id: uuid.UUID | None
+    topic_name: str | None
+    competitor_id: uuid.UUID | None
+    competitor_name: str | None
+    first_detected_at: datetime
+    last_evaluated_at: datetime
+    velocity_series: list[int]
+    evidence: list[TrendEvidenceItem]
     created_at: datetime
 
 
@@ -230,7 +276,10 @@ class CompetitorProfile(ApiModel):
 
 
 __all__ = [
+    "TopicResponse",
     "TrendResponse",
+    "TrendEvidenceItem",
+    "TrendDetail",
     "InsightResponse",
     "AlertResponse",
     "BriefingResponse",
