@@ -39,6 +39,7 @@ import hashlib
 import json
 import math
 import random
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -61,7 +62,7 @@ from app.llm.provider import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import AsyncIterator, Iterable
 
 # backend/tests/fixtures/llm — resolved from this file: fakes/ -> tests/ -> fixtures/llm.
 _FIXTURE_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "llm"
@@ -78,6 +79,21 @@ def _load_fixture(path: Path) -> dict[str, object]:
     """Load a fixture JSON, dropping the leading ``_comment`` documentation key."""
     data = json.loads(path.read_text(encoding="utf-8"))
     return {k: v for k, v in data.items() if not k.startswith("_")}
+
+
+def _stream_chunks(text: str) -> list[str]:
+    """Split ``text`` into small streaming fragments preserving the exact content.
+
+    Splits on word boundaries keeping the trailing whitespace on each token, so
+    ``"".join(_stream_chunks(t)) == t`` exactly (the streaming contract). Used by
+    :meth:`FakeLLMProvider.complete_stream` to emit a canned answer as deltas the
+    way the real provider would.
+    """
+    if not text:
+        return []
+    # Keep each run of non-space + following spaces together so concatenation is
+    # lossless (no token boundaries are invented or whitespace dropped).
+    return re.findall(r"\S+\s*|\s+", text)
 
 
 class FixtureNotFoundError(KeyError):
@@ -240,6 +256,50 @@ class FakeLLMProvider(LLMProvider):
             completion_tokens=self._estimate_tokens(text),
         )
         return text
+
+    async def complete_stream(
+        self,
+        *,
+        role: ModelRole,
+        system: str,
+        prompt: str,
+        ctx: LLMCallContext,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> AsyncIterator[str]:
+        """Yield the canned completion for ``(agent, node)`` in word-sized chunks.
+
+        The streaming counterpart of :meth:`complete`: looks up the same canned
+        response, then yields it in small fragments (whitespace-preserving word
+        chunks) so a test exercises the agent's token-accumulation path exactly as
+        the real provider's deltas would. Honors the same ``fail_with`` / ``fail_on``
+        / ``delays`` hooks and records ONE :class:`LLMCallRecord` after the stream is
+        drained — identical attribution to a buffered call.
+        """
+        self.max_tokens_seen[ctx.agent, ctx.node] = max_tokens
+        self.reasoning_effort_seen[ctx.agent, ctx.node] = reasoning_effort
+        self._raise_injected(ctx, "complete_stream")
+        if self._should_fail(ctx):
+            raise RuntimeError(
+                f"FakeLLMProvider scripted failure for agent={ctx.agent} node={ctx.node}"
+            )
+        await self._maybe_delay(ctx)
+        key = _fixture_key(ctx.agent, ctx.node)
+        if key not in self._completions:
+            raise FixtureNotFoundError(
+                f"No canned completion for {key!r}; add it to completions.json "
+                "or pass completions=..."
+            )
+        text = str(self._completions[key])
+        model = resolve_model(role)
+        await self._record(
+            ctx=ctx,
+            model=model,
+            prompt_tokens=self._estimate_tokens(system, prompt),
+            completion_tokens=self._estimate_tokens(text),
+        )
+        for chunk in _stream_chunks(text):
+            yield chunk
 
     async def complete_structured(
         self,

@@ -45,6 +45,8 @@ from pydantic import BaseModel
 from app.llm.models import ModelRole
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # A validated structured-output model; ``complete_structured`` returns an
@@ -315,6 +317,36 @@ class LLMProvider(ABC):
         a reasoning budget ignore it.
         May raise :class:`LLMRetryableError` / :class:`LLMTerminalError` per the
         class error contract.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def complete_stream(
+        self,
+        *,
+        role: ModelRole,
+        system: str,
+        prompt: str,
+        ctx: LLMCallContext,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream a free-text completion for ``prompt`` as an async iterator of deltas.
+
+        The streaming counterpart of :meth:`complete`: yields the completion in text
+        fragments as they arrive so the caller (the ``research_agent``
+        ``generate_with_citations`` node) can forward them as SSE ``token`` events
+        (§7.5.2) while accumulating the full answer. The concatenation of all yielded
+        chunks equals what :meth:`complete` would have returned for the same request.
+
+        Exactly one ``llm_calls`` row is recorded **after** the stream is exhausted,
+        with the accumulated usage (so a streamed call is attributed identically to a
+        non-streamed one). ``reasoning_effort`` is the gpt-5-family latency lever as
+        in :meth:`complete`; left ``None`` the provider sends the model default.
+
+        Implemented as a (non-async) method returning an async generator so the body
+        runs lazily on first iteration. May raise :class:`LLMRetryableError` /
+        :class:`LLMTerminalError` per the class error contract (raised while iterating).
         """
         raise NotImplementedError
 

@@ -53,6 +53,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessionmaker = get_sessionmaker()
         app.state.provider = get_provider(SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker))
 
+    # Create the LangGraph Postgres checkpointer's tables once (the research_agent's
+    # multi-turn store, §4.2/§5.3). They are NOT Alembic-managed (env.py excludes
+    # them), so this idempotent setup() is the only place they are created. Guarded by
+    # a configured DB and best-effort: a dev boot without the stack must not crash the
+    # API (the chat route, P3.7, is the only consumer and surfaces its own error).
+    if get_settings().database_url:
+        try:
+            from app.agents.checkpointer import ensure_checkpointer_setup
+
+            await ensure_checkpointer_setup()
+        except Exception as exc:  # noqa: BLE001 — non-fatal: chat route guards itself.
+            await logger.awarning("app.checkpointer_setup_failed", error=str(exc))
+
     await logger.ainfo("app.startup", version=app.version)
     yield
     pool: ArqRedis | None = getattr(app.state, "arq_pool", None)

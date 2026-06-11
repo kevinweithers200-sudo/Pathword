@@ -23,6 +23,14 @@ dependencies = [
     "langgraph>=1.0.0",
     "langchain-openai>=1.0.0",
     "langgraph-checkpoint-postgres>=2.0.0",
+    # The Postgres checkpointer (research_agent, P3.6) drives its connection
+    # through psycopg (NOT asyncpg). ``langgraph-checkpoint-postgres`` pulls in the
+    # pure-python ``psycopg`` meta package but not a libpq binding, so the [binary]
+    # extra is declared explicitly: it ships a self-contained libpq wheel that works
+    # in the slim runtime image (no system libpq) AND on a developer host. On
+    # Windows the saver additionally requires a SelectorEventLoop (handled in
+    # app/agents/checkpointer.py); the Linux containers have no such constraint.
+    "psycopg[binary]>=3.2.0",
     "httpx>=0.27.0",
     "structlog>=24.2.0",
     "pgvector>=0.4.2",

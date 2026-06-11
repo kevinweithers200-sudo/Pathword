@@ -68,6 +68,8 @@ from app.llm.provider import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from openai.types import CompletionUsage, ReasoningEffort
 
 _logger = get_logger(__name__)
@@ -299,6 +301,67 @@ class OpenAIProvider(LLMProvider):
                     f"(agent={ctx.agent} node={ctx.node} model={model})"
                 )
         return content or ""
+
+    async def complete_stream(
+        self,
+        *,
+        role: ModelRole,
+        system: str,
+        prompt: str,
+        ctx: LLMCallContext,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream the completion deltas, recording ONE ``llm_calls`` row at the end.
+
+        Uses the chat-completions streaming API (``stream=True``) with
+        ``stream_options={"include_usage": True}`` so the terminal chunk carries the
+        accumulated ``usage`` block — the same prompt/completion token counts a
+        non-streamed call records. Yields each non-empty content delta as it arrives
+        (for SSE ``token`` events, §7.5.2); after the stream is exhausted it records
+        the call (latency from the monotonic clock spanning the whole stream). A
+        mid-stream ``openai.OpenAIError`` is translated by the shared error taxonomy.
+        """
+        model = resolve_model(role)
+        started = time.perf_counter()
+        usage: CompletionUsage | None = None
+        try:
+            stream = await self._client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+                max_completion_tokens=max_tokens,
+                reasoning_effort=_reasoning_effort_arg(reasoning_effort),
+                stream=True,
+                # Ask for the usage block on the final (otherwise empty-choice) chunk
+                # so a streamed call records the same token counts as a buffered one.
+                stream_options={"include_usage": True},
+            )
+            async for chunk in stream:
+                # The terminal usage-only chunk has an empty ``choices`` list; capture
+                # its usage and skip. Content chunks carry exactly one choice.
+                if chunk.usage is not None:
+                    usage = chunk.usage
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content
+                if delta:
+                    yield delta
+        except openai.OpenAIError as e:
+            raise _translate_openai_error(e) from e
+        finally:
+            # Record even on a mid-stream failure so partial spend is still attributed
+            # (telemetry is best-effort and never raises out of _record).
+            prompt_tokens, completion_tokens = self._usage_tokens(usage)
+            await self._record(
+                ctx=ctx,
+                model=model,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                started=started,
+            )
 
     async def complete_structured(
         self,
