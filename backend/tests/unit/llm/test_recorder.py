@@ -153,9 +153,7 @@ class _StubChatCompletions:
         self._hook.append(kwargs)
         parsed = kwargs["response_format"].model_validate({"label": "ok"})
         return SimpleNamespace(
-            choices=[
-                SimpleNamespace(message=SimpleNamespace(refusal=None, parsed=parsed))
-            ],
+            choices=[SimpleNamespace(message=SimpleNamespace(refusal=None, parsed=parsed))],
             usage=SimpleNamespace(prompt_tokens=80, completion_tokens=12, total_tokens=92),
         )
 
@@ -163,12 +161,8 @@ class _StubChatCompletions:
 class _StubEmbeddings:
     async def create(self, **kwargs):  # type: ignore[no-untyped-def]
         texts = kwargs["input"]
-        data = [
-            SimpleNamespace(index=i, embedding=[0.0] * 1536) for i, _ in enumerate(texts)
-        ]
-        return SimpleNamespace(
-            data=data, usage=SimpleNamespace(prompt_tokens=7, total_tokens=7)
-        )
+        data = [SimpleNamespace(index=i, embedding=[0.0] * 1536) for i, _ in enumerate(texts)]
+        return SimpleNamespace(data=data, usage=SimpleNamespace(prompt_tokens=7, total_tokens=7))
 
 
 class _StubClient:
@@ -232,9 +226,7 @@ async def test_openai_provider_structured_refusal_raises() -> None:
         async def parse(self, **kwargs):  # type: ignore[no-untyped-def]
             return SimpleNamespace(
                 choices=[
-                    SimpleNamespace(
-                        message=SimpleNamespace(refusal="I can't do that", parsed=None)
-                    )
+                    SimpleNamespace(message=SimpleNamespace(refusal="I can't do that", parsed=None))
                 ],
                 usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2),
             )

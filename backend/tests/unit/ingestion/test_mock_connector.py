@@ -240,9 +240,7 @@ async def test_fetch_returns_async_generator() -> None:
     """
     conn = MockSourceConnector()
     gen = conn.fetch(None)
-    assert inspect.isasyncgen(gen), (
-        f"fetch() must return an async generator, got {type(gen)!r}"
-    )
+    assert inspect.isasyncgen(gen), f"fetch() must return an async generator, got {type(gen)!r}"
     # Drain it to avoid ResourceWarning about unawaited coroutines
     async for _ in gen:
         pass
@@ -286,9 +284,7 @@ async def test_fetch_skips_malformed_json_continues(tmp_path: Path) -> None:
     conn = MockSourceConnector(mock_dir=tmp_path)
     docs = [doc async for doc in conn.fetch(None)]
 
-    assert len(docs) == 2, (
-        f"Expected 2 valid docs (malformed skipped), got {len(docs)}"
+    assert len(docs) == 2, f"Expected 2 valid docs (malformed skipped), got {len(docs)}"
+    assert not any(isinstance(exc, Exception) for exc in docs), (
+        "fetch must yield RawDocuments only, not exceptions"
     )
-    assert not any(
-        isinstance(exc, Exception) for exc in docs
-    ), "fetch must yield RawDocuments only, not exceptions"

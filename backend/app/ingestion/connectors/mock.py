@@ -70,11 +70,7 @@ class MockSourceConnector(SourceConnector):
         if since is not None and since.tzinfo is None:
             since = since.replace(tzinfo=UTC)
 
-        json_files = [
-            p
-            for p in self._mock_dir.glob("*.json")
-            if p.name not in _EXCLUDED_FILES
-        ]
+        json_files = [p for p in self._mock_dir.glob("*.json") if p.name not in _EXCLUDED_FILES]
 
         docs: list[RawDocument] = []
         for path in json_files:
@@ -129,9 +125,7 @@ class MockSourceConnector(SourceConnector):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             expected_count: int = manifest["generated_with"]["count"]
             actual_count = sum(
-                1
-                for p in self._mock_dir.glob("*.json")
-                if p.name not in _EXCLUDED_FILES
+                1 for p in self._mock_dir.glob("*.json") if p.name not in _EXCLUDED_FILES
             )
             return actual_count == expected_count
         except Exception:  # noqa: BLE001

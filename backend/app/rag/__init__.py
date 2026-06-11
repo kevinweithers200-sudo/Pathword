@@ -3,7 +3,7 @@
 One module per concern (Section 6 overview table):
 
 - :mod:`app.rag.chunking` — structure-aware, token-bounded markdown chunker.
-- :mod:`app.rag.embedding` — batch embedding of chunks via
+- :mod:`app.rag.embeddings` — batch embedding of chunks via
   :class:`app.llm.provider.LLMProvider` + idempotent persistence of
   ``document_chunks`` rows.
 

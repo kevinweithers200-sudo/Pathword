@@ -27,7 +27,7 @@ from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.source import Source
 from app.rag.chunking import Chunk
-from app.rag.embedding import EMBED_BATCH_SIZE, embed_chunks, persist_chunks
+from app.rag.embeddings import EMBED_BATCH_SIZE, embed_chunks, persist_chunks
 from tests.fakes.fake_provider import FakeLLMProvider
 
 

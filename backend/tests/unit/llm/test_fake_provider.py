@@ -23,9 +23,7 @@ from tests.fakes.fake_provider import FakeLLMProvider, FixtureNotFoundError
 
 
 def _ctx(agent: str, node: str) -> LLMCallContext:
-    return LLMCallContext(
-        trace_id="00000000-0000-0000-0000-000000000001", agent=agent, node=node
-    )
+    return LLMCallContext(trace_id="00000000-0000-0000-0000-000000000001", agent=agent, node=node)
 
 
 # A schema matching the ingestion_pipeline::extract_metadata fixture payload.
@@ -138,9 +136,7 @@ async def test_fail_on_structured_raises_structured_output_error() -> None:
 
 async def test_fail_with_injects_retryable_error_on_complete() -> None:
     """fail_with raises the injected type so P2.6 can drive the retry branch."""
-    fake = FakeLLMProvider(
-        fail_with={("research_agent", "generate"): LLMRetryableError}
-    )
+    fake = FakeLLMProvider(fail_with={("research_agent", "generate"): LLMRetryableError})
     with pytest.raises(LLMRetryableError):
         await fake.complete(
             role=ModelRole.SYNTHESIS,
@@ -152,9 +148,7 @@ async def test_fail_with_injects_retryable_error_on_complete() -> None:
 
 async def test_fail_with_injects_terminal_error_on_structured() -> None:
     """fail_with raises the injected type on complete_structured too."""
-    fake = FakeLLMProvider(
-        fail_with={("ingestion_pipeline", "extract_metadata"): LLMTerminalError}
-    )
+    fake = FakeLLMProvider(fail_with={("ingestion_pipeline", "extract_metadata"): LLMTerminalError})
     with pytest.raises(LLMTerminalError):
         await fake.complete_structured(
             role=ModelRole.EXTRACTION,
@@ -187,9 +181,7 @@ async def test_fail_with_injects_on_embed() -> None:
 
 async def test_fail_with_only_affects_matching_node() -> None:
     """A node not in fail_with behaves normally (happy path still works)."""
-    fake = FakeLLMProvider(
-        fail_with={("research_agent", "other_node"): LLMTerminalError}
-    )
+    fake = FakeLLMProvider(fail_with={("research_agent", "other_node"): LLMTerminalError})
     out = await fake.complete(
         role=ModelRole.SYNTHESIS,
         system="s",

@@ -167,8 +167,7 @@ class SqlAlchemyLLMCallRecorder(LLMCallRecorder):
     ) -> None:
         if (sessionmaker is None) == (session is None):
             raise ValueError(
-                "SqlAlchemyLLMCallRecorder requires exactly one of "
-                "`sessionmaker` or `session`."
+                "SqlAlchemyLLMCallRecorder requires exactly one of `sessionmaker` or `session`."
             )
         self._sessionmaker = sessionmaker
         self._session = session

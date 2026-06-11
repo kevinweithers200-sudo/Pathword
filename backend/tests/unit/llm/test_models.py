@@ -62,9 +62,7 @@ def test_compute_cost_usd_example_row() -> None:
 
 def test_compute_cost_usd_embedding_has_no_output_cost() -> None:
     """Embeddings bill only input tokens (output rate is 0)."""
-    cost = compute_cost_usd(
-        "text-embedding-3-small", prompt_tokens=1_000_000, completion_tokens=0
-    )
+    cost = compute_cost_usd("text-embedding-3-small", prompt_tokens=1_000_000, completion_tokens=0)
     assert cost == pytest.approx(0.02)
 
 

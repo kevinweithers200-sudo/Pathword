@@ -149,11 +149,7 @@ def _provider_with_chat(parse=None, create=None):  # type: ignore[no-untyped-def
 
     async def _default_create(**kwargs):  # type: ignore[no-untyped-def]
         return SimpleNamespace(
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(content="ok"), finish_reason="stop"
-                )
-            ],
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"), finish_reason="stop")],
             usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2),
         )
 
@@ -215,7 +211,7 @@ async def test_complete_structured_length_finish_becomes_structured_output_error
             "choices": [
                 {
                     "index": 0,
-                    "message": {"role": "assistant", "content": "{\"lab"},
+                    "message": {"role": "assistant", "content": '{"lab'},
                     "finish_reason": "length",
                 }
             ],
@@ -255,9 +251,7 @@ async def test_complete_empty_content_with_length_finish_raises_terminal() -> No
 
     async def _empty_length(**kwargs):  # type: ignore[no-untyped-def]
         return SimpleNamespace(
-            choices=[
-                SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="length")
-            ],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="length")],
             usage=SimpleNamespace(prompt_tokens=10, completion_tokens=64, total_tokens=74),
         )
 
@@ -272,9 +266,7 @@ async def test_complete_empty_content_non_length_returns_empty_string() -> None:
 
     async def _empty_stop(**kwargs):  # type: ignore[no-untyped-def]
         return SimpleNamespace(
-            choices=[
-                SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="stop")
-            ],
+            choices=[SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="stop")],
             usage=SimpleNamespace(prompt_tokens=5, completion_tokens=0, total_tokens=5),
         )
 

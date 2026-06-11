@@ -82,9 +82,7 @@ class MockDocument(BaseModel):
     @classmethod
     def id_must_match_pattern(cls, v: str) -> str:
         if not _ID_PATTERN.match(v):
-            raise ValueError(
-                f"id {v!r} does not match pattern '^doc-mock-\\d{{4}}$'"
-            )
+            raise ValueError(f"id {v!r} does not match pattern '^doc-mock-\\d{{4}}$'")
         return v
 
     @field_validator("source_name", "title")

@@ -227,8 +227,7 @@ class FakeLLMProvider(LLMProvider):
             obj = schema.model_validate(payload)
         except ValidationError as exc:
             raise StructuredOutputError(
-                f"Canned payload for {key!r} does not validate against "
-                f"{schema.__name__}: {exc}"
+                f"Canned payload for {key!r} does not validate against {schema.__name__}: {exc}"
             ) from exc
         model = resolve_model(role)
         await self._record(
