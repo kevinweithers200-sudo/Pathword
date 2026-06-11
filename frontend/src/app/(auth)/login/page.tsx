@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ApiClientError, getCurrentUser, login } from "@/lib/api";
+import { landingPathForRole } from "@/lib/roles";
 import { useAuthStore } from "@/stores/auth-store";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,7 +47,9 @@ export default function LoginPage() {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
       });
-      router.push("/dashboard");
+      // Role-aware landing (§11): executives default to the briefing, others to
+      // the operational dashboard.
+      router.push(landingPathForRole(me.role));
     } catch (err) {
       // Surface the backend message; setSession only runs after full success,
       // so there is no store state to roll back here.
