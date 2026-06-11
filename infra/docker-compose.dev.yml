@@ -1,0 +1,16 @@
+# infra/docker-compose.dev.yml — dev hot-reload override (§3.5.5)
+#
+# Layered on top of infra/docker-compose.yml for daily development:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.dev.yml up
+# (aliased as `just up` in the root justfile)
+#
+# Populated when backend (P1.8) and frontend (P1.9) services land:
+#   - backend: bind-mount ./backend:/app, command: uvicorn app.main:app --reload
+#   - worker:  bind-mount ./backend:/app, command: arq app.worker.WorkerSettings --watch app
+#   - frontend: bind-mount ./frontend:/app + node_modules anon vol, command: next dev
+#
+# Until those tasks land this file is intentionally minimal — it declares the
+# Compose project name so `docker compose config` validates cleanly with both
+# -f flags, and no service overrides are active.
+
+name: pathword
