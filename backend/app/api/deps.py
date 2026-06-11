@@ -10,13 +10,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import Depends
+from arq.connections import ArqRedis
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db_session
-from app.core.errors import AUTH_TOKEN_INVALID, FORBIDDEN, ApiError
+from app.core.errors import AUTH_TOKEN_INVALID, FORBIDDEN, INTERNAL_ERROR, ApiError
 from app.core.security import decode_token
 from app.models.user import User
 
@@ -63,6 +64,28 @@ async def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+async def get_arq_pool(request: Request) -> ArqRedis:
+    """Return the app's ARQ enqueue pool (``app.state.arq_pool``).
+
+    The pool is created in the app lifespan (:func:`app.main.lifespan`) from
+    ``REDIS_URL`` so API handlers can enqueue worker jobs without importing the
+    worker runtime. Raises 500 ``INTERNAL_ERROR`` if it is absent (``REDIS_URL``
+    unset) — a misconfiguration, surfaced explicitly rather than as an
+    ``AttributeError``. Tests override this dependency with a stub pool.
+    """
+    pool: ArqRedis | None = getattr(request.app.state, "arq_pool", None)
+    if pool is None:
+        raise ApiError(
+            INTERNAL_ERROR,
+            "The job queue is not available.",
+            status=500,
+        )
+    return pool
+
+
+ArqPool = Annotated[ArqRedis, Depends(get_arq_pool)]
 
 
 def require_roles(*roles: str) -> Callable[[User], Awaitable[User]]:

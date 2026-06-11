@@ -8,12 +8,19 @@ class the ``worker`` compose service runs via ``arq app.worker.WorkerSettings``
 
 Jobs
 ----
-``run_source_ingestion(source_id)`` — the **fan-out** job. Resolves the source's
-``source_key`` through ``CONNECTOR_REGISTRY``, streams ``RawDocument``s via
-``connector.fetch(since=<watermark>)``, dedupes on ``documents.content_hash``,
-inserts ``pending`` ``documents`` rows, creates the ``ingestion_runs`` row
-(``status='running'``), records ``docs_discovered`` + ``stats.skipped_duplicates``,
-and enqueues one ``ingest_document`` job per new pending row.
+``run_source_ingestion(source_id, run_id=None, limit=None, since=None)`` — the
+**fan-out** job. Resolves the source's ``source_key`` through
+``CONNECTOR_REGISTRY``, streams ``RawDocument``s via
+``connector.fetch(since=<watermark|since>)``, dedupes on
+``documents.content_hash``, inserts ``pending`` ``documents`` rows, ADOPTS the
+admin-created ``ingestion_runs`` row when ``run_id`` is supplied (else creates one
+— create-if-absent), records ``docs_discovered`` + ``stats.skipped_duplicates``,
+and enqueues one ``ingest_document`` job per new pending row. ``limit`` caps the
+fan-out to that many NEW documents (§7.8.1); ``since`` overrides the incremental
+watermark (§7.8.1). The run-row-creation boundary is reconciled with the P2.8
+admin API: the endpoint creates the ``running`` row up front (to return its id
+synchronously and enforce the 409 active-run guard atomically) and passes
+``run_id`` here, so the fan-out adopts rather than double-creating.
 
 ``ingest_document(run_id, document_id)`` — the **per-document** job. Drives the
 P2.6 graph over the pending row (``run_ingestion_for_document``), then atomically
@@ -85,6 +92,7 @@ from app.agents.ingestion_pipeline import (
     compute_content_hash,
     run_ingestion_for_document,
 )
+from app.agents.types import NodeError
 from app.core.config import get_settings
 from app.core.db import dispose_engine, get_sessionmaker, init_engine
 from app.core.logging import configure_logging, get_logger
@@ -252,28 +260,49 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def run_source_ingestion(ctx: dict[str, Any], source_id: str) -> dict[str, Any]:
+async def run_source_ingestion(
+    ctx: dict[str, Any],
+    source_id: str,
+    run_id: str | None = None,
+    limit: int | None = None,
+    since: str | None = None,
+) -> dict[str, Any]:
     """Fan-out: discover a source's documents, insert pending rows, enqueue them.
 
     Steps (§7.8.1, §4.1):
     1. Load the ``sources`` row and resolve its connector via
        ``CONNECTOR_REGISTRY[source.source_key]``.
-    2. Compute the incremental watermark from the most recent COMPLETED run.
-    3. Create the ``ingestion_runs`` row (``status='running'``) and commit it so
-       it is immediately visible to the admin poller and the per-doc jobs.
+    2. Compute the incremental watermark from the most recent COMPLETED run
+       (unless an explicit ``since`` override is supplied by the admin trigger).
+    3. ADOPT the ``ingestion_runs`` row the admin endpoint created (when ``run_id``
+       is given — §7.8.1: the API creates the ``running`` row so it can return the
+       id synchronously and enforce the 409 active-run guard atomically), else
+       create one and commit it (back-compat for a direct/test invocation). Either
+       way the run is ``running`` and visible to the admin poller + per-doc jobs.
     4. Stream ``connector.fetch(since=watermark)``: dedupe on
        ``documents.content_hash`` (skip if a row already exists — counted in
        ``stats.skipped_duplicates``), else insert a ``pending`` row (SAVEPOINT-
        guarded so a concurrent duplicate insert cannot poison the transaction).
+       When ``limit`` is set, the fan-out stops discovering after ``limit`` NEW
+       documents (the §7.8.1 ``limit`` cap; duplicates do not count against it).
     5. Record ``docs_discovered`` and enqueue one ``ingest_document(run_id, id)``
        per new pending row.
     6. If nothing was discovered, mark the run ``completed`` immediately (no
        per-doc job will ever flip it).
 
+    Args:
+        run_id: Optional id of an existing ``running`` ``ingestion_runs`` row to
+            adopt (the admin-API path). Omitted -> create the row here.
+        limit: Optional cap on the number of NEW documents to fan out (§7.8.1).
+            ``0`` is a valid no-op (discover nothing, complete immediately).
+        since: Optional ISO-8601 watermark override (§7.8.1). When ``None`` the
+            incremental watermark from the last completed run is used.
+
     Returns a small summary dict (also the ARQ job result) with the ``run_id``,
     ``docs_discovered`` and ``skipped_duplicates`` counts.
     """
     sid = uuid.UUID(source_id)
+    explicit_since = datetime.fromisoformat(since) if since else None
     sessionmaker = get_sessionmaker()
     redis = ctx["redis"]
 
@@ -291,20 +320,23 @@ async def run_source_ingestion(ctx: dict[str, Any], source_id: str) -> dict[str,
         connector = connector_cls()
         source_key = source.source_key
 
-        watermark = await _latest_watermark(session, sid)
+        # An explicit ``since`` from the admin trigger overrides the incremental
+        # watermark; otherwise advance from the last completed run.
+        watermark = explicit_since or await _latest_watermark(session, sid)
 
-        run = IngestionRun(source_id=sid, status="running", stats={"trace_ids": []})
-        session.add(run)
-        await session.flush()
-        run_id = run.id
+        # Adopt the admin-created run row (create-if-absent for the direct/test
+        # path). The endpoint already created + committed the ``running`` row and
+        # enforced the 409 guard, so here we only validate/ensure it exists.
+        rid = await _adopt_or_create_run(session, sid, run_id)
         await session.commit()
 
     logger.info(
         "ingestion.run_started",
-        run_id=str(run_id),
+        run_id=str(rid),
         source_id=str(sid),
         source_key=source_key,
         since=watermark.isoformat() if watermark else None,
+        limit=limit,
     )
 
     # Everything from discovery onward is guarded: a failure here is a fan-out
@@ -316,12 +348,17 @@ async def run_source_ingestion(ctx: dict[str, Any], source_id: str) -> dict[str,
         skipped_duplicates = 0
 
         async with sessionmaker() as session:
-            async for raw in connector.fetch(watermark):
-                outcome = await _insert_pending_if_new(session, raw, sid)
-                if outcome is None:
-                    skipped_duplicates += 1
-                else:
-                    new_document_ids.append(outcome)
+            # ``limit=0`` is an explicit no-op fan-out; skip discovery entirely.
+            if limit is None or limit > 0:
+                async for raw in connector.fetch(watermark):
+                    outcome = await _insert_pending_if_new(session, raw, sid)
+                    if outcome is None:
+                        skipped_duplicates += 1
+                    else:
+                        new_document_ids.append(outcome)
+                        # §7.8.1 ``limit`` cap on the fan-out (new docs only).
+                        if limit is not None and len(new_document_ids) >= limit:
+                            break
             await session.commit()
 
         discovered = len(new_document_ids)
@@ -330,7 +367,7 @@ async def run_source_ingestion(ctx: dict[str, Any], source_id: str) -> dict[str,
         async with sessionmaker() as session:
             await session.execute(
                 update(IngestionRun)
-                .where(IngestionRun.id == run_id)
+                .where(IngestionRun.id == rid)
                 .values(
                     docs_discovered=discovered,
                     stats=func.jsonb_set(
@@ -348,28 +385,28 @@ async def run_source_ingestion(ctx: dict[str, Any], source_id: str) -> dict[str,
         for document_id in new_document_ids:
             await redis.enqueue_job(
                 "ingest_document",
-                str(run_id),
+                str(rid),
                 str(document_id),
-                _job_id=f"ingest_document:{run_id}:{document_id}",
+                _job_id=f"ingest_document:{rid}:{document_id}",
             )
     except Exception as exc:  # noqa: BLE001 — mark the run failed, then re-raise
-        await _mark_run_failed(sessionmaker, run_id, str(exc))
-        logger.error("ingestion.run_fanout_failed", run_id=str(run_id), error=str(exc))
+        await _mark_run_failed(sessionmaker, rid, str(exc))
+        logger.error("ingestion.run_fanout_failed", run_id=str(rid), error=str(exc))
         raise
 
     # No documents discovered -> no per-doc job will ever complete the run, so
     # complete it here (terminal success, zero docs).
     if discovered == 0:
-        await _try_complete_run(sessionmaker, run_id)
+        await _try_complete_run(sessionmaker, rid)
 
     logger.info(
         "ingestion.run_fanned_out",
-        run_id=str(run_id),
+        run_id=str(rid),
         docs_discovered=discovered,
         skipped_duplicates=skipped_duplicates,
     )
     return {
-        "run_id": str(run_id),
+        "run_id": str(rid),
         "docs_discovered": discovered,
         "skipped_duplicates": skipped_duplicates,
     }
@@ -468,9 +505,11 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
         stats_expr = _jsonb_array_append("trace_ids", trace_id)
         if failed:
             detail = "; ".join(f"{e['node']}: {e['message']}" for e in result.errors)
+            last_error = result.errors[-1] if result.errors else None
             failed_entry = {
                 "document_id": str(did),
-                "stage": result.errors[-1]["node"] if result.errors else "unknown",
+                "stage": last_error["node"] if last_error else "unknown",
+                "code": _failed_doc_code(last_error),
                 "message": detail[:500],
             }
             values["docs_failed"] = IngestionRun.docs_failed + 1
@@ -521,6 +560,37 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
     }
 
 
+def _failed_doc_code(error: NodeError | None) -> str:
+    """A coarse machine code for a ``stats.failed_docs`` entry (§7.8.2 ``code``).
+
+    Reconciliation note #3 (P2.7 review): §7.8.2 documents a ``code`` on each
+    ``failed_docs`` entry, but the worker only had ``{document_id, stage,
+    message}``. The pipeline's :class:`~app.agents.types.NodeError` does not carry
+    a fine-grained error code (only ``error_type`` ∈ ``transient|permanent`` and
+    the failing ``node``), so this derives a COARSE, stable code from the failing
+    stage rather than fabricating a precise upstream code the system never
+    produced. The LLM-backed enrichment/embedding stages map to
+    ``LLM_UPSTREAM_ERROR`` (the §7.8.2 exemplar); the deterministic structural
+    stages map to a per-stage ``<STAGE>_ERROR``; an unknown/empty error is
+    ``UNKNOWN``.
+    """
+    if error is None:
+        return "UNKNOWN"
+    node = error["node"]
+    # The stages whose failures are OpenAI-bound (embeddings + the four structured
+    # extractions) — a failure here is an upstream LLM error (§7.8.2 exemplar).
+    _LLM_STAGES = {
+        "embed",
+        "extract_metadata",
+        "extract_entities",
+        "classify_topics",
+        "extract_events",
+    }
+    if node in _LLM_STAGES:
+        return "LLM_UPSTREAM_ERROR"
+    return f"{node.upper()}_ERROR"
+
+
 async def _handle_doc_timeout(
     sessionmaker: async_sessionmaker[AsyncSession],
     run_id: uuid.UUID,
@@ -563,6 +633,7 @@ async def _handle_doc_timeout(
         failed_entry = {
             "document_id": str(document_id),
             "stage": "timeout",
+            "code": "TIMEOUT",
             "message": timeout_msg[:500],
         }
         stats_expr = _jsonb_array_append("trace_ids", trace_id)
@@ -638,6 +709,51 @@ async def _enqueue_event_followups(ctx: dict[str, Any], document_id: uuid.UUID) 
 # ---------------------------------------------------------------------------
 # Helpers — watermark, dedup-insert, run completion, counter plumbing.
 # ---------------------------------------------------------------------------
+
+
+async def _adopt_or_create_run(
+    session: AsyncSession, source_id: uuid.UUID, run_id: str | None
+) -> uuid.UUID:
+    """Adopt the admin-created run row, or create one (create-if-absent).
+
+    Reconciliation of the §7.8.1 run-row-creation boundary (P2.7 review): the
+    admin API now creates the ``running`` ``ingestion_runs`` row up front (so it
+    can return the id synchronously and enforce the 409 active-run guard
+    atomically), then enqueues this fan-out passing that ``run_id``. When
+    ``run_id`` is given we ADOPT it — validating it exists and ensuring the
+    ``stats.trace_ids`` array the per-doc jobs append to is present (the endpoint
+    seeds it, but we also tolerate a row created without it). When ``run_id`` is
+    ``None`` (a direct/test invocation, or a future caller) we create the
+    ``running`` row here, preserving the original P2.7 behaviour. Either way a
+    ``running`` row with id is returned.
+
+    Raises:
+        RuntimeError: if a ``run_id`` is supplied but no such row exists (a
+            programming error — the endpoint always creates it first).
+    """
+    if run_id is not None:
+        rid = uuid.UUID(run_id)
+        run = await session.get(IngestionRun, rid)
+        if run is None:
+            raise RuntimeError(f"run_source_ingestion: ingestion_run {rid} not found (adopt)")
+        # Ensure the trace-id accumulator exists (the endpoint seeds it; be lenient).
+        # ``stats`` is NOT NULL (server_default '{}'), so it is always a jsonb object.
+        if "trace_ids" not in run.stats:
+            await session.execute(
+                update(IngestionRun)
+                .where(IngestionRun.id == rid)
+                .values(
+                    stats=func.jsonb_set(
+                        IngestionRun.stats, _jsonb_path("trace_ids"), _jsonb([]), True
+                    )
+                )
+            )
+        return rid
+
+    run = IngestionRun(source_id=source_id, status="running", stats={"trace_ids": []})
+    session.add(run)
+    await session.flush()
+    return run.id
 
 
 async def _latest_watermark(session: AsyncSession, source_id: uuid.UUID) -> datetime | None:

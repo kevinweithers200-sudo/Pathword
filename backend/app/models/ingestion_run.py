@@ -21,6 +21,17 @@ class IngestionRun(TimestampMixin, Base):
             "source_id",
             text("started_at DESC"),
         ),
+        # §7.8.1 active-run guard: at most one ``running`` run per source. The admin
+        # trigger endpoint relies on this partial unique index to make its
+        # SELECT-then-INSERT race-safe (a concurrent second trigger trips the
+        # constraint and is converted to 409 DUPLICATE_RESOURCE). Created by
+        # migration 0005. Terminal rows (completed/failed) are unconstrained.
+        Index(
+            "uq_ingestion_runs_one_running_per_source",
+            "source_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()

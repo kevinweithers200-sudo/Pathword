@@ -1,0 +1,71 @@
+"""Admin ingestion request/response schemas (§7.8.1, §7.8.2).
+
+All inherit :class:`ApiModel`, so they accept snake_case internally and serialize
+to camelCase on the wire (``runId``, ``docsDiscovered``, ``costUsd`` …). The
+``stats`` jsonb is passed through verbatim with its snake_case keys (the §7.6.4
+passthrough rule), so it is typed as an opaque ``dict``, not aliased.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import Field
+
+from app.schemas.common import ApiModel
+
+
+class IngestionRunTriggerRequest(ApiModel):
+    """``POST /admin/ingestion/runs`` body (§7.8.1).
+
+    ``connector`` accepts only ``"mock"`` for the MVP (the field exists so future
+    RSS/web/API connectors register under the same endpoint). ``limit`` caps the
+    number of new documents fanned out; ``since`` overrides the incremental
+    watermark. Both are optional.
+    """
+
+    connector: Literal["mock"] = "mock"
+    limit: int | None = Field(default=None, ge=0)
+    since: datetime | None = None
+
+
+class IngestionRunAcceptedResponse(ApiModel):
+    """``POST /admin/ingestion/runs`` 202 body (§7.8.1).
+
+    The ``ingestion_runs`` row is created immediately with ``status='running'``
+    (no separate queued state), so the response echoes the freshly created run.
+    """
+
+    id: uuid.UUID
+    connector: str
+    status: str
+    requested_by: uuid.UUID
+    docs_discovered: int
+    created_at: datetime
+
+
+class IngestionRunResponse(ApiModel):
+    """One ``ingestion_runs`` row shaped for the list / detail endpoints (§7.8.2).
+
+    Top-level fields map 1:1 onto the ``ingestion_runs`` columns; ``stats`` is the
+    jsonb passed through verbatim (snake_case keys). ``costUsd`` is computed live
+    as ``sum(cost_usd) FROM llm_calls WHERE trace_id = ANY(stats.trace_ids)`` —
+    not a stored column. ``connector`` is the source's ``source_key`` (the MVP has
+    only ``"mock"``).
+    """
+
+    id: uuid.UUID
+    connector: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None = None
+    docs_discovered: int
+    docs_ingested: int
+    docs_failed: int
+    error_detail: str | None = None
+    stats: dict[str, Any]
+    cost_usd: float
+    created_at: datetime
+    updated_at: datetime

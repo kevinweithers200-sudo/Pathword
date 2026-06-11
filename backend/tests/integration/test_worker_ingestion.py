@@ -26,6 +26,11 @@ Coverage:
 - **fan-out** — ``run_source_ingestion`` creates a ``running`` ingestion_runs row,
   inserts 3 ``pending`` documents, records ``docs_discovered=3`` +
   ``stats.skipped_duplicates=0``, and enqueues ``ingest_document`` once per doc.
+- **run_id adoption (P2.8)** — ``run_source_ingestion(run_id=...)`` adopts the
+  admin-created ``running`` row (records discovery + enqueues against it) and does
+  NOT create a second run for the source.
+- **limit cap (§7.8.1)** — ``limit=N`` caps the fan-out to N new docs;
+  ``limit=0`` is a no-op that completes the run immediately.
 - **per-document drive + completion** — running ``ingest_document`` for each
   enqueued (run_id, document_id) processes every doc, bumps ``docs_ingested``, and
   flips the run to ``completed`` (with ``finished_at`` set) only once all 3 finish.
@@ -229,6 +234,108 @@ async def test_fanout_inserts_pending_and_enqueues_per_doc(
         assert len(enqueued) == 3
         assert {rid for rid, _ in enqueued} == {str(run_id)}
         assert {did for _, did in enqueued} == {str(d.id) for d in docs}
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+@pytest.mark.usefixtures("patch_worker_sessionmaker", "mock_corpus_3")
+async def test_fanout_adopts_preexisting_run_id(
+    committing_maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """run_source_ingestion(run_id=...) ADOPTS the admin-created row, never doubles it.
+
+    Reconciliation of the §7.8.1 run-row boundary (P2.8): the admin API creates the
+    ``running`` ``ingestion_runs`` row up front and passes its id; the fan-out must
+    adopt THAT row (record discovery + enqueue against it) and NOT create a second
+    run for the source.
+    """
+    source_id = await _commit_mock_source(committing_maker)
+    # Pre-create the run row exactly as the admin endpoint would.
+    async with committing_maker() as s:
+        preexisting = IngestionRun(source_id=source_id, status="running", stats={"trace_ids": []})
+        s.add(preexisting)
+        await s.flush()
+        preexisting_id = preexisting.id
+        await s.commit()
+
+    redis = _FakeArqRedis()
+    provider = FakeLLMProvider()
+    try:
+        summary = await worker_mod.run_source_ingestion(
+            _ctx(redis, provider), str(source_id), run_id=str(preexisting_id)
+        )
+        # The summary's run_id is the adopted row (no new row created).
+        assert summary["run_id"] == str(preexisting_id)
+
+        # Exactly ONE ingestion_run exists for the source (the adopted one), now
+        # carrying the discovery counts.
+        async with committing_maker() as s:
+            runs = (
+                (await s.execute(select(IngestionRun).where(IngestionRun.source_id == source_id)))
+                .scalars()
+                .all()
+            )
+        assert len(runs) == 1
+        assert runs[0].id == preexisting_id
+        assert runs[0].docs_discovered == 3
+
+        # The per-doc jobs were enqueued against the adopted run id.
+        enqueued = redis.ingest_document_calls()
+        assert len(enqueued) == 3
+        assert {rid for rid, _ in enqueued} == {str(preexisting_id)}
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+@pytest.mark.usefixtures("patch_worker_sessionmaker", "mock_corpus_3")
+async def test_fanout_limit_caps_new_documents(
+    committing_maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """``limit`` caps the fan-out to that many NEW documents (§7.8.1).
+
+    With a 3-document corpus and ``limit=2``, only 2 pending rows are inserted and
+    only 2 ``ingest_document`` jobs are enqueued; the run records
+    ``docs_discovered=2``.
+    """
+    source_id = await _commit_mock_source(committing_maker)
+    redis = _FakeArqRedis()
+    provider = FakeLLMProvider()
+    try:
+        summary = await worker_mod.run_source_ingestion(
+            _ctx(redis, provider), str(source_id), limit=2
+        )
+        run = await _run_row(committing_maker, uuid.UUID(summary["run_id"]))
+        assert run.docs_discovered == 2
+
+        async with committing_maker() as s:
+            n = await s.execute(
+                select(func.count()).select_from(Document).where(Document.source_id == source_id)
+            )
+            assert int(n.scalar_one()) == 2
+
+        assert len(redis.ingest_document_calls()) == 2
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+@pytest.mark.usefixtures("patch_worker_sessionmaker", "mock_corpus_3")
+async def test_fanout_limit_zero_is_noop_and_completes(
+    committing_maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """``limit=0`` discovers nothing and completes the run immediately (no-op fan-out)."""
+    source_id = await _commit_mock_source(committing_maker)
+    redis = _FakeArqRedis()
+    provider = FakeLLMProvider()
+    try:
+        summary = await worker_mod.run_source_ingestion(
+            _ctx(redis, provider), str(source_id), limit=0
+        )
+        assert summary["docs_discovered"] == 0
+        run = await _run_row(committing_maker, uuid.UUID(summary["run_id"]))
+        assert run.status == "completed"
+        assert run.docs_discovered == 0
+        assert run.finished_at is not None
+        assert redis.ingest_document_calls() == []
     finally:
         await _cleanup(committing_maker, source_id)
 
