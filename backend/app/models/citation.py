@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, uuid_pk
+
+if TYPE_CHECKING:
+    from app.models.document import Document
+    from app.models.document_chunk import DocumentChunk
 
 
 class Citation(TimestampMixin, Base):
@@ -43,3 +48,18 @@ class Citation(TimestampMixin, Base):
     )
     marker: Mapped[int] = mapped_column(Integer, nullable=False)
     quote: Mapped[str] = mapped_column(nullable=False, server_default=text("''"))
+
+    # Relationships used by the citation resolver (app/rag/citations.py).
+    # ``lazy="raise"`` forces explicit eager-loading (joinedload) rather than
+    # silently issuing N+1 queries in an async context where implicit lazy loads
+    # would raise a MissingGreenlet error anyway.
+    document: Mapped[Document] = relationship(
+        "Document",
+        foreign_keys=[document_id],
+        lazy="raise",
+    )
+    chunk: Mapped[DocumentChunk | None] = relationship(
+        "DocumentChunk",
+        foreign_keys=[chunk_id],
+        lazy="raise",
+    )
