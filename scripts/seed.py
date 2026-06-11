@@ -5,14 +5,23 @@ Seeds:
   - 10 competitors
   - 1 mock source row
 
-Usage (from repo root):
+Usage (from repo root, with DATABASE_URL pointing at your local Postgres):
+    $env:DATABASE_URL='postgresql+asyncpg://pathword:pathword@127.0.0.1:5432/pathword'
     uv --project backend run python scripts/seed.py
 
-Or inside the container:
+Or inside the backend container (DATABASE_URL is already set via Compose):
     python -m scripts.seed
 
 Idempotent via ``ON CONFLICT DO UPDATE`` on natural keys:
   users.email / competitors.slug / sources.name
+
+DATABASE_URL resolution order:
+  1. ``DATABASE_URL`` environment variable (always wins).
+  2. Settings fallback loaded from the repo-root ``.env`` file.
+     If that yields a URL whose host is ``postgres`` (the in-container
+     hostname) and the script is not running inside a container, the
+     script exits with an actionable error rather than hanging on a
+     connection attempt.
 """
 
 from __future__ import annotations
@@ -21,6 +30,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 # Make the backend package importable when running from the repo root.
 _BACKEND = Path(__file__).resolve().parents[1] / "backend"
@@ -73,6 +83,28 @@ _SOURCES = [
 
 
 # ---------------------------------------------------------------------------
+# Container detection helpers
+# ---------------------------------------------------------------------------
+
+
+def _running_in_container() -> bool:
+    """Return True when the process appears to be inside a Docker container."""
+    if Path("/.dockerenv").exists():
+        return True
+    if os.environ.get("PATHWORD_IN_CONTAINER"):
+        return True
+    return False
+
+
+def _is_container_hostname(url: str) -> bool:
+    """Return True when *url* has hostname ``postgres`` (the Compose service name)."""
+    try:
+        return urlparse(url).hostname == "postgres"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -81,74 +113,91 @@ async def main() -> None:
     # Resolve DATABASE_URL: env var takes priority, then Settings.
     database_url = os.environ.get("DATABASE_URL") or get_settings().database_url
     if not database_url:
-        raise RuntimeError(
-            "DATABASE_URL is not set. "
-            "Export it or add it to backend/.env before running this script."
+        print(
+            "ERROR: DATABASE_URL is not set.\n"
+            "Set it before running this script, e.g.:\n\n"
+            "  $env:DATABASE_URL='postgresql+asyncpg://pathword:pathword@127.0.0.1:5432/pathword'\n\n"
+            "Or use `docker compose exec backend python -m scripts.seed` once the "
+            "backend container is running.",
+            file=sys.stderr,
         )
+        sys.exit(1)
+
+    # Guard: Settings fallback may yield the in-container hostname ``postgres``.
+    # Connecting to that from a dev machine will hang; tell the user what to do.
+    if _is_container_hostname(database_url) and not _running_in_container():
+        print(
+            "ERROR: DATABASE_URL resolves to host 'postgres' (the Docker Compose\n"
+            "internal hostname), but this script is not running inside a container.\n\n"
+            "Export the host-accessible URL first:\n\n"
+            "  $env:DATABASE_URL='postgresql+asyncpg://pathword:pathword@127.0.0.1:5432/pathword'\n\n"
+            "Or use `docker compose exec backend python -m scripts.seed` once the "
+            "backend container is running.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     engine = create_async_engine(database_url, pool_size=1, max_overflow=0)
 
-    async with engine.begin() as conn:
-        # --- Users --------------------------------------------------------
-        # Hash passwords per-user (separate salt per bcrypt convention).
-        user_rows = [
-            {
-                "email": u["email"],
-                "full_name": u["full_name"],
-                "role": u["role"],
-                "password_hash": hash_password(_PASSWORD),
-                "is_active": True,
-            }
-            for u in _USERS
-        ]
+    try:
+        async with engine.begin() as conn:
+            # --- Users --------------------------------------------------------
+            # Hash passwords per-user (separate salt per bcrypt convention).
+            user_rows = [
+                {
+                    "email": u["email"],
+                    "full_name": u["full_name"],
+                    "role": u["role"],
+                    "password_hash": hash_password(_PASSWORD),
+                    "is_active": True,
+                }
+                for u in _USERS
+            ]
 
-        stmt_users = (
-            pg_insert(User)
-            .values(user_rows)
-            .on_conflict_do_update(
+            stmt_users = pg_insert(User).values(user_rows)
+            stmt_users = stmt_users.on_conflict_do_update(
                 index_elements=["email"],
                 set_={
-                    "full_name": pg_insert(User).excluded.full_name,
-                    "role": pg_insert(User).excluded.role,
-                    "password_hash": pg_insert(User).excluded.password_hash,
+                    "full_name": stmt_users.excluded.full_name,
+                    "role": stmt_users.excluded.role,
+                    "password_hash": stmt_users.excluded.password_hash,
                 },
             )
-        )
-        await conn.execute(stmt_users)
+            await conn.execute(stmt_users)
 
-        # --- Competitors --------------------------------------------------
-        stmt_competitors = (
-            pg_insert(Competitor)
-            .values(_COMPETITORS)
-            .on_conflict_do_update(
+            # --- Competitors --------------------------------------------------
+            stmt_competitors = pg_insert(Competitor).values(_COMPETITORS)
+            stmt_competitors = stmt_competitors.on_conflict_do_update(
                 index_elements=["slug"],
                 set_={
-                    "name": pg_insert(Competitor).excluded.name,
-                    "aliases": pg_insert(Competitor).excluded.aliases,
-                    "is_tracked": pg_insert(Competitor).excluded.is_tracked,
+                    "name": stmt_competitors.excluded.name,
+                    "aliases": stmt_competitors.excluded.aliases,
+                    "is_tracked": stmt_competitors.excluded.is_tracked,
                 },
             )
-        )
-        await conn.execute(stmt_competitors)
+            await conn.execute(stmt_competitors)
 
-        # --- Sources ------------------------------------------------------
-        stmt_sources = (
-            pg_insert(Source)
-            .values(_SOURCES)
-            .on_conflict_do_update(
+            # --- Sources ------------------------------------------------------
+            stmt_sources = pg_insert(Source).values(_SOURCES)
+            stmt_sources = stmt_sources.on_conflict_do_update(
                 index_elements=["name"],
                 set_={
-                    "source_type": pg_insert(Source).excluded.source_type,
-                    "source_key": pg_insert(Source).excluded.source_key,
-                    "config": pg_insert(Source).excluded.config,
+                    "source_type": stmt_sources.excluded.source_type,
+                    "source_key": stmt_sources.excluded.source_key,
+                    "config": stmt_sources.excluded.config,
                 },
             )
-        )
-        await conn.execute(stmt_sources)
+            await conn.execute(stmt_sources)
 
-    await engine.dispose()
+    finally:
+        await engine.dispose()
 
-    print(f"Seeded: {len(_USERS)} users, {len(_COMPETITORS)} competitors, {len(_SOURCES)} source")
+    n_sources = len(_SOURCES)
+    source_word = "source" if n_sources == 1 else "sources"
+    print(
+        f"Seeded: {len(_USERS)} users, {len(_COMPETITORS)} competitors, "
+        f"{n_sources} {source_word}"
+    )
 
 
 if __name__ == "__main__":
