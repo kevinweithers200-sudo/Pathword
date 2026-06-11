@@ -1,0 +1,34 @@
+# Keep the build context small — only backend/ and scripts/ need to reach the
+# Docker daemon for the pathword-backend image.
+
+# Version control
+.git
+.gitignore
+
+# Python / uv virtual environments
+.venv
+**/.venv
+
+# Node / frontend
+node_modules
+**/node_modules
+frontend
+.next
+
+# Documentation and local data
+docs
+data
+
+# Infra (compose/config lives on the host; not needed inside the image)
+infra
+
+# Editor / OS artefacts
+.DS_Store
+*.pyc
+__pycache__
+**/__pycache__
+
+# Secrets — never bake into an image
+.env
+.env.*
+!.env.example

@@ -3,14 +3,19 @@
 # Layered on top of infra/docker-compose.yml for daily development:
 #   docker compose -f infra/docker-compose.yml -f infra/docker-compose.dev.yml up
 # (aliased as `just up` in the root justfile)
-#
-# Populated when backend (P1.8) and frontend (P1.9) services land:
-#   - backend: bind-mount ./backend:/app, command: uvicorn app.main:app --reload
-#   - worker:  bind-mount ./backend:/app, command: arq app.worker.WorkerSettings --watch app
-#   - frontend: bind-mount ./frontend:/app + node_modules anon vol, command: next dev
-#
-# Until those tasks land this file is intentionally minimal — it declares the
-# Compose project name so `docker compose config` validates cleanly with both
-# -f flags, and no service overrides are active.
 
 name: pathword
+
+services:
+  # ---------------------------------------------------------------------------
+  # backend — hot-reload dev override
+  # Bind-mounts source so code changes take effect without rebuilds.
+  # The anonymous volume over /app/.venv prevents the host bind mount from
+  # shadowing the image's venv (standard uv/Docker gotcha).
+  # ---------------------------------------------------------------------------
+  backend:
+    volumes:
+      - ../backend:/app
+      - ../scripts:/app/scripts
+      - /app/.venv
+    command: ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
