@@ -57,7 +57,8 @@ class DocumentChunk(TimestampMixin, Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(nullable=False)
     token_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    # text-embedding-3-small (1536 dims); NULL until the embed node runs.
+    # Embedding model + dims are pinned in app/llm/models.py (the registry is the
+    # single source of truth for model names); NULL until the embed node runs.
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
     # GENERATED ALWAYS AS (to_tsvector('english', text)) STORED.
     tsv: Mapped[str] = mapped_column(

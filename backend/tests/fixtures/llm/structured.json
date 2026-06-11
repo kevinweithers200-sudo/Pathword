@@ -1,0 +1,23 @@
+{
+  "_comment": "Canned structured payloads for FakeLLMProvider.complete_structured(), keyed by '<agent>::<node>'. Each value is the raw dict the fake validates against the requested pydantic schema and returns as a typed instance. Keep payloads schema-shaped for the node that consumes them. No model names appear here.",
+  "ingestion_pipeline::extract_metadata": {
+    "title": "Acme Corp Launches Nimbus AI Platform",
+    "summary": "Acme Corp unveiled Nimbus, an enterprise AI platform targeting mid-market analytics.",
+    "competitor_name": "Acme Corp",
+    "doc_type": "press_release"
+  },
+  "ingestion_pipeline::extract_events": {
+    "events": [
+      {
+        "event_type": "product_launch",
+        "title": "Nimbus AI Platform launch",
+        "severity": "high",
+        "summary": "Acme Corp launched the Nimbus AI analytics platform."
+      }
+    ]
+  },
+  "ingestion_pipeline::classify_topics": {
+    "topics": ["artificial_intelligence", "product_strategy"],
+    "confidence": 0.91
+  }
+}

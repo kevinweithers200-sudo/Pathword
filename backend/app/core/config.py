@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     )
 
     openai_api_key: str = ""
+    # The LLM backend the provider factory selects; "openai" is the only MVP value.
+    llm_provider: str = "openai"
     database_url: str = ""
     redis_url: str = ""
     jwt_secret: str = ""

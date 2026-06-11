@@ -1,0 +1,6 @@
+{
+  "_comment": "Canned free-text completions for FakeLLMProvider.complete(), keyed by '<agent>::<node>'. Add an entry per (agent, node) a test exercises. No model names appear here (the fake is model-agnostic; it keys on agent/node, not model).",
+  "research_agent::generate": "Acme Corp announced a new AI platform on 2026-05-01 [1]. Analysts expect it to pressure incumbents [2].",
+  "summarization_agent::compose_briefing": "Today's headline: three competitors shipped AI features; regulatory scrutiny of data practices intensified.",
+  "intelligence_agent::assess_impact": "This launch is a HIGH-severity competitive threat: it overlaps our core roadmap and arrives two quarters early."
+}

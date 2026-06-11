@@ -1,0 +1,253 @@
+"""``FakeLLMProvider`` — deterministic test double for :class:`LLMProvider`.
+
+Lives under ``tests/`` (NOT ``backend/app/llm/``) so it never ships in the
+backend image, per §4 (Agent Architecture). It implements the exact
+:class:`~app.llm.provider.LLMProvider` interface, so it is a drop-in for the
+real provider in any test or agent harness.
+
+Behavior
+--------
+- ``complete`` / ``complete_structured`` look up a canned response keyed by
+  ``(ctx.agent, ctx.node)`` from JSON fixtures in
+  ``backend/tests/fixtures/llm/``. ``complete_structured`` validates the canned
+  payload against the requested ``schema`` and returns a real typed instance.
+- ``embed`` returns deterministic pseudo-embeddings: a 1536-float vector seeded
+  from ``sha256(text)`` and L2-normalized — stable across runs and processes,
+  with no API call and no cost. Stdlib only (``hashlib`` + ``random``); no numpy.
+- A scripted-failure hook (``fail_on={(agent, node), ...}``) makes the matching
+  call raise, for testing error paths (P2.6 needs this).
+- Every call records one :class:`LLMCallRecord` through the injected recorder
+  (a :class:`NullLLMCallRecorder` by default; pass an
+  :class:`InMemoryLLMCallRecorder` to assert on recorded rows). Token counts are
+  deterministic word-count estimates and cost is computed from the same price
+  table as production, so recorded rows are realistic.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from pydantic import ValidationError
+
+from app.llm.models import (
+    EMBEDDING_DIMENSIONS,
+    ModelRole,
+    compute_cost_usd,
+    resolve_model,
+)
+from app.llm.provider import (
+    BaseModelT,
+    LLMCallContext,
+    LLMCallRecord,
+    LLMCallRecorder,
+    LLMProvider,
+    NullLLMCallRecorder,
+    StructuredOutputError,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+# backend/tests/fixtures/llm — resolved from this file: fakes/ -> tests/ -> fixtures/llm.
+_FIXTURE_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "llm"
+_COMPLETIONS_FILE = _FIXTURE_DIR / "completions.json"
+_STRUCTURED_FILE = _FIXTURE_DIR / "structured.json"
+
+
+def _fixture_key(agent: str, node: str) -> str:
+    """The ``'<agent>::<node>'`` string used as a fixture map key."""
+    return f"{agent}::{node}"
+
+
+def _load_fixture(path: Path) -> dict[str, object]:
+    """Load a fixture JSON, dropping the leading ``_comment`` documentation key."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {k: v for k, v in data.items() if not k.startswith("_")}
+
+
+class FixtureNotFoundError(KeyError):
+    """Raised when no canned response exists for an ``(agent, node)`` pair."""
+
+
+class FakeLLMProvider(LLMProvider):
+    """Deterministic, offline :class:`LLMProvider` for unit tests.
+
+    Parameters
+    ----------
+    recorder:
+        Where call records go (default: :class:`NullLLMCallRecorder`). Pass an
+        :class:`InMemoryLLMCallRecorder` to inspect recorded rows.
+    fail_on:
+        ``(agent, node)`` pairs whose calls raise. ``complete``/``embed`` raise
+        ``RuntimeError``; ``complete_structured`` raises
+        :class:`StructuredOutputError` (so error-path tests see the documented
+        structured-output failure type).
+    completions / structured:
+        Optional in-memory overrides for the fixture maps (keyed by
+        ``'<agent>::<node>'``), letting a test inject responses without touching
+        files. When omitted, the on-disk fixtures are loaded.
+    """
+
+    def __init__(
+        self,
+        *,
+        recorder: LLMCallRecorder | None = None,
+        fail_on: Iterable[tuple[str, str]] | None = None,
+        completions: dict[str, str] | None = None,
+        structured: dict[str, dict[str, object]] | None = None,
+    ) -> None:
+        self._recorder: LLMCallRecorder = recorder or NullLLMCallRecorder()
+        self._fail_on: set[tuple[str, str]] = set(fail_on or set())
+        self._completions: dict[str, object] = (
+            dict(completions) if completions is not None else _load_fixture(_COMPLETIONS_FILE)
+        )
+        self._structured: dict[str, object] = (
+            dict(structured) if structured is not None else _load_fixture(_STRUCTURED_FILE)
+        )
+
+    # -- helpers -------------------------------------------------------------
+
+    def _should_fail(self, ctx: LLMCallContext) -> bool:
+        return (ctx.agent, ctx.node) in self._fail_on
+
+    async def _record(
+        self,
+        *,
+        ctx: LLMCallContext,
+        model: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> None:
+        """Record a realistic ``LLMCallRecord`` (deterministic latency_ms=0)."""
+        record = LLMCallRecord(
+            trace_id=ctx.trace_id,
+            agent=ctx.agent,
+            node=ctx.node,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cost_usd=compute_cost_usd(model, prompt_tokens, completion_tokens),
+            latency_ms=0,
+        )
+        await self._recorder.record(record)
+
+    @staticmethod
+    def _estimate_tokens(*texts: str) -> int:
+        """A stable, rough token estimate (word count) for recorded rows."""
+        return sum(len(t.split()) for t in texts)
+
+    # -- interface -----------------------------------------------------------
+
+    async def complete(
+        self,
+        *,
+        role: ModelRole,
+        system: str,
+        prompt: str,
+        ctx: LLMCallContext,
+        **opts: object,
+    ) -> str:
+        if self._should_fail(ctx):
+            raise RuntimeError(
+                f"FakeLLMProvider scripted failure for agent={ctx.agent} node={ctx.node}"
+            )
+        key = _fixture_key(ctx.agent, ctx.node)
+        if key not in self._completions:
+            raise FixtureNotFoundError(
+                f"No canned completion for {key!r}; add it to completions.json "
+                "or pass completions=..."
+            )
+        text = str(self._completions[key])
+        model = resolve_model(role)
+        await self._record(
+            ctx=ctx,
+            model=model,
+            prompt_tokens=self._estimate_tokens(system, prompt),
+            completion_tokens=self._estimate_tokens(text),
+        )
+        return text
+
+    async def complete_structured(
+        self,
+        *,
+        role: ModelRole,
+        system: str,
+        prompt: str,
+        schema: type[BaseModelT],
+        ctx: LLMCallContext,
+        **opts: object,
+    ) -> BaseModelT:
+        if self._should_fail(ctx):
+            raise StructuredOutputError(
+                f"FakeLLMProvider scripted structured-output failure for "
+                f"agent={ctx.agent} node={ctx.node}"
+            )
+        key = _fixture_key(ctx.agent, ctx.node)
+        if key not in self._structured:
+            raise FixtureNotFoundError(
+                f"No canned structured payload for {key!r}; add it to "
+                "structured.json or pass structured=..."
+            )
+        payload = self._structured[key]
+        try:
+            obj = schema.model_validate(payload)
+        except ValidationError as exc:
+            raise StructuredOutputError(
+                f"Canned payload for {key!r} does not validate against "
+                f"{schema.__name__}: {exc}"
+            ) from exc
+        model = resolve_model(role)
+        await self._record(
+            ctx=ctx,
+            model=model,
+            prompt_tokens=self._estimate_tokens(system, prompt),
+            completion_tokens=self._estimate_tokens(json.dumps(payload)),
+        )
+        return obj
+
+    async def embed(
+        self,
+        *,
+        texts: list[str],
+        ctx: LLMCallContext,
+        role: ModelRole = ModelRole.EMBEDDING,
+    ) -> list[list[float]]:
+        if self._should_fail(ctx):
+            raise RuntimeError(
+                f"FakeLLMProvider scripted embed failure for agent={ctx.agent} node={ctx.node}"
+            )
+        vectors = [self._pseudo_embedding(text) for text in texts]
+        model = resolve_model(role)
+        await self._record(
+            ctx=ctx,
+            model=model,
+            prompt_tokens=self._estimate_tokens(*texts),
+            completion_tokens=0,
+        )
+        return vectors
+
+    # -- deterministic embedding ---------------------------------------------
+
+    @staticmethod
+    def _pseudo_embedding(text: str) -> list[float]:
+        """A stable, L2-normalized 1536-float vector derived from ``text``.
+
+        Seeds a PRNG with the SHA-256 digest of the text so the same string
+        always yields the same vector (across runs and processes) and different
+        strings yield different vectors. No API, no cost, stdlib only.
+        """
+        seed = int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest(), "big")
+        rng = random.Random(seed)
+        vec = [rng.gauss(0.0, 1.0) for _ in range(EMBEDDING_DIMENSIONS)]
+        norm = math.sqrt(sum(component * component for component in vec))
+        if norm == 0.0:  # astronomically unlikely; guard against div-by-zero
+            return vec
+        return [component / norm for component in vec]
+
+
+__all__ = ["FakeLLMProvider", "FixtureNotFoundError"]
