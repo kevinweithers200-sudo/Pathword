@@ -22,18 +22,27 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.ingestion.connectors.base import RawDocument, SourceConnector
 from app.schemas.mock_document import MockDocument
 
 logger = get_logger(__name__)
 
-# Resolve default mock directory relative to the repo root:
-# this file lives at  backend/app/ingestion/connectors/mock.py
-# depth: connectors/ → ingestion/ → app/ → backend/ → repo root  (4 parents up)
-_DEFAULT_MOCK_DIR: Path = Path(__file__).resolve().parents[4] / "data" / "mock"
-
 _EXCLUDED_FILES: frozenset[str] = frozenset({"manifest.json", "GROUND_TRUTH.json"})
+
+
+def _default_mock_dir() -> Path:
+    """The configured mock-corpus directory (``MOCK_DATA_DIR`` setting).
+
+    Resolved at call time (not import time) so the worker container's
+    ``MOCK_DATA_DIR=/data/mock`` override (§3.5, P2.7) takes effect: the corpus
+    is bind-mounted at ``/data/mock`` there rather than copied into the image, so
+    the old "repo root relative to this file" default (``/app/...`` in-container)
+    would point at a path that does not exist. On a host/dev run the setting
+    defaults to the repo-relative ``data/mock`` (see ``app.core.config``).
+    """
+    return Path(get_settings().mock_data_dir)
 
 
 class MockSourceConnector(SourceConnector):
@@ -44,13 +53,14 @@ class MockSourceConnector(SourceConnector):
 
     Args:
         mock_dir: Path to the directory containing ``*.json`` mock files.
-            Defaults to ``<repo_root>/data/mock``.
+            Defaults to the ``MOCK_DATA_DIR`` setting (repo-relative
+            ``data/mock`` on a host run; ``/data/mock`` in the worker container).
     """
 
     source_key = "mock"
 
     def __init__(self, mock_dir: Path | None = None) -> None:
-        self._mock_dir: Path = mock_dir if mock_dir is not None else _DEFAULT_MOCK_DIR
+        self._mock_dir: Path = mock_dir if mock_dir is not None else _default_mock_dir()
 
     async def fetch(self, since: datetime | None) -> AsyncGenerator[RawDocument, None]:
         """Yield all mock documents in ascending ``(published_at, external_id)`` order.

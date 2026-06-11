@@ -13,6 +13,11 @@ dependencies = [
     "python-jose[cryptography]>=3.3.0",
     "bcrypt>=4.1.0",
     "arq>=0.25.0",
+    # watchfiles powers `arq --watch app` in the dev override (§3.5.5). It must be
+    # a regular (non-dev) dependency because the dev compose override reuses the
+    # image's `uv sync --no-dev` venv (the /app/.venv anon volume), so a dev-group
+    # dep would be absent in-container.
+    "watchfiles>=0.21.0",
     "redis>=5.0.0",
     "openai>=2.0.0",
     "langgraph>=1.0.0",

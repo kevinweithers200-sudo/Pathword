@@ -217,6 +217,7 @@ def build_ingestion_graph(
     session: AsyncSession,
     *,
     ingestion_run_id: uuid.UUID | None = None,
+    existing_document_id: uuid.UUID | None = None,
 ) -> CompiledStateGraph[IngestionState, Any, IngestionState, IngestionState]:
     """Build & compile the per-document ingestion graph (Section 4.1).
 
@@ -234,6 +235,20 @@ def build_ingestion_graph(
         Optional ``ingestion_runs.id`` to record the error onto when a structural
         failure marks the document failed (the worker supplies the run row; the
         unit test may omit it).
+    existing_document_id:
+        Optional ``documents.id`` of a row that ALREADY exists (a ``pending`` row
+        the ARQ ``run_source_ingestion`` fan-out inserted, P2.7). When set, the
+        ``fetch`` node loads and **claims** that specific row by id — flipping a
+        ``pending``/``failed`` row to ``processing`` — instead of deduping a fresh
+        ``RawDocument`` on ``content_hash`` and inserting. This is the worker's
+        ``ingest_document`` path: the job was enqueued for exactly this row, so it
+        is the rightful owner and claiming a ``pending`` row is correct (the
+        content-hash insert dedup is irrelevant — the row is already persisted).
+        A redelivered job that finds the row already ``processed`` skips it
+        (idempotent no-op), and a row mid-flight in ``processing`` is re-claimed
+        and re-processed (persist is delete-then-insert by ``document_id``, so
+        re-processing replaces rather than duplicates). When ``None`` the legacy
+        connector-driven path (dedup + insert) runs unchanged.
 
     The graph is compiled **without a checkpointer** (runs to completion per doc).
     Both ``provider`` and ``session`` are captured by the node closures, so the
@@ -313,16 +328,60 @@ def build_ingestion_graph(
             "skipped": False,
         }
 
+    async def _claim_owned_document(state: IngestionState) -> dict[str, Any]:
+        """Claim the pre-existing ``existing_document_id`` row (worker path, P2.7).
+
+        The ARQ ``ingest_document`` job was enqueued for exactly this row, so this
+        job is its rightful owner — unlike the dedup path, a ``pending`` row here
+        is ours to claim, not a concurrent worker's. Loads the row by id and:
+        - ``processed`` -> idempotent no-op (a redelivered job; status preserved).
+        - ``pending``/``failed``/``processing`` -> flip to ``processing`` and
+          carry its persisted ``raw_text`` forward as the document body.
+
+        The row's ``raw_text`` is the same ``body_markdown`` the connector stored,
+        so the downstream nodes (extract_text/chunk/embed/...) are byte-identical
+        to the connector-driven path — only the entry differs.
+        """
+        assert existing_document_id is not None  # noqa: S101 — guarded by caller
+        document = await session.get(Document, existing_document_id)
+        if document is None:  # pragma: no cover — the fan-out just inserted it
+            raise RuntimeError(f"ingest_document: documents row {existing_document_id} not found")
+        if document.status == "processed":
+            logger.info(
+                "ingestion.skip_processed_duplicate",
+                document_id=str(document.id),
+                content_hash=document.content_hash,
+            )
+            return {
+                "document_id": str(document.id),
+                "raw_text": document.raw_text,
+                "status": "skipped",
+                "skipped": True,
+            }
+        document.status = "processing"
+        await session.flush()
+        return {
+            "document_id": str(document.id),
+            "raw_text": document.raw_text,
+            "status": "processing",
+            "skipped": False,
+        }
+
     async def _fetch_impl(state: IngestionState) -> dict[str, Any]:
         """Load/validate the input doc, dedupe on content_hash, create the row.
 
-        For the mock corpus the RawDocument is handed to the graph as input
-        (``connector.fetch`` runs in the worker, P2.7); this node validates it
-        into state, computes ``content_hash``, and either (a) short-circuits with
-        a no-op when a ``status='processed'`` duplicate already exists (status
-        preserved, §6.2.3), (b) skips gracefully when a ``pending``/``processing``
-        row is owned by a concurrent worker, or (c) creates/reuses a row and flips
-        it to ``processing``.
+        Two entry modes (P2.7):
+        - **Worker / ingest_document** (``existing_document_id`` set): the
+          fan-out already inserted a ``pending`` row, so this node CLAIMS that row
+          by id (see ``_claim_owned_document``) — no content-hash dedup, no insert.
+        - **Connector-driven** (``existing_document_id`` is ``None``): for the mock
+          corpus the RawDocument is handed to the graph as input
+          (``connector.fetch`` runs in the worker, P2.7); this node validates it
+          into state, computes ``content_hash``, and either (a) short-circuits with
+          a no-op when a ``status='processed'`` duplicate already exists (status
+          preserved, §6.2.3), (b) skips gracefully when a ``pending``/``processing``
+          row is owned by a concurrent worker, or (c) creates/reuses a row and flips
+          it to ``processing``.
 
         Concurrency safety (CRITICAL 1, P2.7): P2.7 enqueues one job per document
         and a retry can race the original on the SAME ``content_hash``. The SELECT
@@ -336,6 +395,10 @@ def build_ingestion_graph(
         guard instead of a transaction-poisoning trap that would crash
         ``mark_failed`` downstream.
         """
+        # Worker path: claim the pre-inserted pending row by id (no dedup/insert).
+        if existing_document_id is not None:
+            return await _claim_owned_document(state)
+
         raw_document = state["raw_document"]
         raw_text = raw_document.body_markdown
         content_hash = compute_content_hash(raw_text)
@@ -889,22 +952,107 @@ async def run_ingestion(
     """
     resolved_trace = coerce_trace_id_to_uuid(trace_id or str(uuid.uuid4()))
     graph = build_ingestion_graph(provider, session, ingestion_run_id=ingestion_run_id)
-
     initial: IngestionState = {
         "raw_document": raw_document,
         "source_id": str(source_id),
         "trace_id": resolved_trace,
         "errors": [],
     }
+    return await _invoke_and_commit(graph, session, initial)
+
+
+async def run_ingestion_for_document(
+    provider: LLMProvider,
+    session: AsyncSession,
+    document_id: uuid.UUID,
+    *,
+    source_id: uuid.UUID,
+    trace_id: str | None = None,
+    ingestion_run_id: uuid.UUID | None = None,
+) -> IngestionResult:
+    """Run the ingestion graph on an already-persisted ``pending`` document row.
+
+    This is the ARQ ``ingest_document`` entry point (P2.7): ``run_source_ingestion``
+    has already inserted a ``pending`` ``documents`` row, and this drives the same
+    9-node graph over it. It reconstructs a :class:`RawDocument` from the row (so
+    chunk/embed/extract see the same ``title`` + ``body_markdown``) and builds the
+    graph with ``existing_document_id`` set, so ``fetch`` CLAIMS the row by id
+    instead of deduping a fresh document on ``content_hash`` (the row already
+    exists — the worker job owns it).
+
+    Composition with the connector path: identical graph, identical persist,
+    identical idempotency (a redelivered job that finds the row ``processed`` is a
+    no-op; persist is delete-then-insert by ``document_id``). The only difference
+    is the ``fetch`` entry, kept entirely inside this module so the worker never
+    re-implements pipeline logic.
+
+    Raises ``RuntimeError`` if ``document_id`` does not name a row.
+    """
+    document = await session.get(Document, document_id)
+    if document is None:
+        raise RuntimeError(f"ingest_document: documents row {document_id} not found")
+
+    raw_document = _raw_document_from_row(document)
+    resolved_trace = coerce_trace_id_to_uuid(trace_id or str(uuid.uuid4()))
+    graph = build_ingestion_graph(
+        provider,
+        session,
+        ingestion_run_id=ingestion_run_id,
+        existing_document_id=document_id,
+    )
+    initial: IngestionState = {
+        "raw_document": raw_document,
+        "source_id": str(source_id),
+        "trace_id": resolved_trace,
+        "document_id": str(document_id),
+        "errors": [],
+    }
+    return await _invoke_and_commit(graph, session, initial)
+
+
+def _raw_document_from_row(document: Document) -> RawDocument:
+    """Reconstruct the graph-facing :class:`RawDocument` from a persisted row.
+
+    ``documents`` does not store the connector-scoped ``external_id`` or
+    ``source_name`` (they are not pipeline-load-bearing — ``fetch`` claims the row
+    by id and the body/title drive every downstream node), so those are filled
+    with stable, derived placeholders. ``competitor_name`` is re-derived by the
+    metadata-extraction node, so ``None`` here is correct.
+    """
+    return RawDocument(
+        external_id=f"doc:{document.id}",
+        doc_type=cast("Any", document.doc_type),
+        source_name="persisted",
+        title=document.title,
+        # Pydantic coerces the stored str URL back to AnyUrl on validation (see
+        # RawDocument.url's docstring); cast to satisfy the static signature.
+        url=cast("Any", document.url or f"https://pathword.local/doc/{document.id}"),
+        published_at=document.published_at,
+        competitor_name=None,
+        body_markdown=document.raw_text,
+        is_synthetic=document.is_synthetic,
+    )
+
+
+async def _invoke_and_commit(
+    graph: CompiledStateGraph[IngestionState, Any, IngestionState, IngestionState],
+    session: AsyncSession,
+    initial: IngestionState,
+) -> IngestionResult:
+    """Invoke the compiled graph, commit the unit of work, and tally artifacts.
+
+    Shared by :func:`run_ingestion` (connector path) and
+    :func:`run_ingestion_for_document` (worker path). The caller's transaction is
+    committed here so one document is durable as a unit (processed artifacts, or
+    the ``status='failed'`` marker). On rollback the worker retries the whole job
+    (idempotent on ``content_hash`` / by ``document_id``).
+    """
     final_state = cast("IngestionState", await graph.ainvoke(initial))
 
     status = final_state.get("status", "failed")
     errors = final_state.get("errors", [])
     document_id = uuid.UUID(final_state["document_id"]) if final_state.get("document_id") else None
 
-    # The caller's transaction is committed here so one document is durable as a
-    # unit (processed artifacts, or the failed marker). On rollback the worker
-    # retries the whole job (idempotent on content_hash).
     await session.commit()
 
     counts = await _count_artifacts(session, document_id) if document_id else (0, 0, 0, 0)
@@ -948,5 +1096,6 @@ __all__ = [
     "IngestionResult",
     "build_ingestion_graph",
     "run_ingestion",
+    "run_ingestion_for_document",
     "compute_content_hash",
 ]

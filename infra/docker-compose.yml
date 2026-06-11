@@ -93,6 +93,47 @@ services:
       start_period: 20s
 
   # ---------------------------------------------------------------------------
+  # worker — ARQ ingestion worker (§3.5, §4.0, P2.7)
+  # Same image as backend (so the two processes can never drift onto different
+  # dependency sets); Compose supplies the arq command. Reads the mock corpus from
+  # the read-only /data/mock mount — NOT baked into the image, so MOCK_DATA_DIR
+  # points the MockSourceConnector there (the in-image default repo-relative path
+  # does not exist under /app).
+  # ---------------------------------------------------------------------------
+  worker:
+    image: pathword-backend
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["uv", "run", "arq", "app.worker.WorkerSettings"]
+    env_file:
+      - ../.env
+    environment:
+      # The corpus is bind-mounted (below), not copied into the image, so point
+      # the connector at the mount. config.py's default is repo-relative and would
+      # resolve to a nonexistent /app/.../data/mock inside this container.
+      MOCK_DATA_DIR: /data/mock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      # Read-only mock corpus the connector streams (§3.5 worker row).
+      - ../data/mock:/data/mock:ro
+    networks:
+      - pathword_net
+    # ARQ's built-in Redis health key (§3.5): the worker is healthy once it has
+    # registered with Redis and is processing the queue.
+    healthcheck:
+      test: ["CMD-SHELL", "uv run arq --check app.worker.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  # ---------------------------------------------------------------------------
   # frontend — Next.js 15 app (§3.5.1)
   # Build context is the repo root so frontend/ source is reachable; the
   # browser calls the backend directly at NEXT_PUBLIC_API_BASE_URL (§8.6),

@@ -1,0 +1,639 @@
+"""ARQ ``WorkerSettings`` — the single job registry that drives ingestion (P2.7).
+
+This is the orchestration layer between the admin API (P2.8, which triggers a
+run) and the per-document pipeline (P2.6, ``ingestion_pipeline``). It defines the
+two on-demand jobs the MVP ingestion path needs and the one ``WorkerSettings``
+class the ``worker`` compose service runs via ``arq app.worker.WorkerSettings``
+(§3.5, §4.0 "ARQ job registry").
+
+Jobs
+----
+``run_source_ingestion(source_id)`` — the **fan-out** job. Resolves the source's
+``source_key`` through ``CONNECTOR_REGISTRY``, streams ``RawDocument``s via
+``connector.fetch(since=<watermark>)``, dedupes on ``documents.content_hash``,
+inserts ``pending`` ``documents`` rows, creates the ``ingestion_runs`` row
+(``status='running'``), records ``docs_discovered`` + ``stats.skipped_duplicates``,
+and enqueues one ``ingest_document`` job per new pending row.
+
+``ingest_document(run_id, document_id)`` — the **per-document** job. Drives the
+P2.6 graph over the pending row (``run_ingestion_for_document``), then atomically
+advances the run's ``docs_ingested``/``docs_failed`` counters and, when the last
+document of the run finishes, flips the run to its terminal ``status``.
+
+Run lifecycle (§7.8.2)
+----------------------
+``running → completed | failed``. A run is ``running`` from the moment the fan-out
+creates it until every discovered document's ``ingest_document`` has finished;
+``completed`` is the single terminal success state **even when individual
+documents failed** (per-document failures are surfaced via ``docs_failed`` +
+``stats.failed_docs`` — there is deliberately no ``completed_with_errors``).
+``failed`` means the fan-out job itself aborted (its cause lands on
+``error_detail``). Because the per-document jobs run concurrently and async, the
+run is marked ``completed`` by whichever ``ingest_document`` observes
+``docs_ingested + docs_failed >= docs_discovered`` — via an atomic conditional
+``UPDATE ... WHERE finished_at IS NULL`` so exactly one job wins the flip and the
+mark is race-free (the fan-out with zero discovered docs completes the run
+itself).
+
+Watermark
+---------
+Incremental runs fetch ``since=<finished_at of the most recent COMPLETED
+ingestion_runs row for this source>`` (falling back to that run's ``started_at``
+if it never finished-stamped, and ``None`` — full backfill — when the source has
+no prior completed run). Documents are yielded in ascending ``published_at``, so
+the next run's watermark advances past everything this run ingested.
+
+Concurrency
+-----------
+The shared ``ingestion_runs`` counter columns are bumped with SQL expressions
+(``docs_ingested = docs_ingested + 1``), never read-modify-write, so concurrent
+``ingest_document`` jobs cannot lose a count. Each counter bump + completion flip
+runs in its own short-lived committing session, independent of the document's own
+transaction.
+
+Phase-4 seam (§4.0 trigger matrix, §4.1 persist note)
+-----------------------------------------------------
+After a document's events persist, the pipeline's design enqueues the follow-up
+jobs ``assess_event_impact(event_id)`` and ``evaluate_alert_rules(event_id=...)``.
+Their consumers are Phase 4 (``intelligence_agent`` / ``alert_agent``), so P2.7
+marks the enqueue points with ``TODO(P4)`` and does not build those agents. The
+ARQ cron defs (``compose_daily_briefing`` / ``detect_trends`` / the sweepers) are
+likewise Phase 4 — ``WorkerSettings.cron_jobs`` is intentionally left for P4 (see
+the class TODO).
+
+This module imports the provider **ABC / factory** only (never ``openai``) and no
+model-name literal, keeping the §3.7 lint confined to ``app/llm``; it does not
+import ``langgraph`` (that lives in ``app/agents``) — it composes the pipeline
+exclusively through ``run_ingestion_for_document``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+from typing import cast as type_cast
+
+from arq.connections import RedisSettings
+from sqlalchemy import CursorResult, Text, bindparam, cast, func, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.exc import IntegrityError
+
+from app.agents.ingestion_pipeline import (
+    compute_content_hash,
+    run_ingestion_for_document,
+)
+from app.core.config import get_settings
+from app.core.db import dispose_engine, get_sessionmaker, init_engine
+from app.core.logging import configure_logging, get_logger
+from app.ingestion.connectors import CONNECTOR_REGISTRY
+from app.llm import SqlAlchemyLLMCallRecorder, get_provider, reset_provider
+from app.models.document import Document
+from app.models.ingestion_run import IngestionRun
+from app.models.source import Source
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from app.ingestion.connectors.base import RawDocument
+    from app.llm.provider import LLMProvider
+
+logger = get_logger(__name__)
+
+# Per-document ARQ job timeout. One document is LLM-bound: five structured
+# extraction calls + an embedding batch (the models resolve inside the provider
+# from ModelRole — never named here), each with the provider's own 60s per-attempt
+# cap and the graph's retry-with-backoff. ~120s leaves headroom for a
+# slow-but-not-hung document without letting a truly wedged job hold a worker slot
+# indefinitely (a job that exhausts ARQ retries is the dead-letter event, §4.0).
+# The fan-out job is comparatively cheap (file reads + inserts) and shares this
+# ceiling.
+_JOB_TIMEOUT_SECONDS = 120
+
+# NFR-4 pins worker concurrency at 8 in-flight jobs (§2, §4): with five LLM calls
+# per document this bounds peak OpenAI concurrency and DB connections from the
+# worker. ARQ runs at most this many job coroutines at once.
+_MAX_JOBS = 8
+
+# Retain each ARQ job result in Redis for 7 days (§4.0: the result record is the
+# dead-letter inspection surface, retained for 7 days) so a failed run/doc is
+# inspectable after the fact.
+_KEEP_RESULT_SECONDS = 7 * 24 * 60 * 60
+
+
+def _jsonb_path(key: str) -> Any:
+    """A ``text[]`` path literal for ``jsonb_set`` (e.g. ``key`` -> ``ARRAY['key']``).
+
+    ``jsonb_set``'s 2nd argument is ``text[]``; a bare Python string binds as
+    ``varchar`` and Postgres rejects ``jsonb_set(jsonb, varchar, ...)``. Casting to
+    ``text[]`` selects the right overload.
+    """
+    return cast([key], ARRAY(Text))
+
+
+def _jsonb(value: Any) -> Any:
+    """A bound ``jsonb`` parameter carrying the *Python object* ``value``.
+
+    The asyncpg ``jsonb`` codec serializes the bound Python value itself (it calls
+    ``json.dumps`` under the hood), so ``value`` MUST be the raw object (list /
+    dict / int) — pre-serializing with ``json.dumps`` here would double-encode it
+    into a jsonb *string* (e.g. ``"[]"`` instead of ``[]``).
+    """
+    return bindparam(None, value, type_=JSONB)
+
+
+def _jsonb_append(base: Any, key: str, item: Any) -> Any:
+    """``jsonb_set(base, '{key}', COALESCE(base[key], '[]'::jsonb) || [item], true)``.
+
+    Appends ``item`` as one element onto the array at the ORIGINAL column's
+    ``stats[key]`` (treating a missing/NULL key as an empty array via
+    ``jsonb_build_array()`` — a pure-SQL empty ``[]``, no binding to mis-encode),
+    writing the result into ``base``. ``base`` is the ``stats`` column for a single
+    append, or a prior ``jsonb_set`` expression on it so two appends in one UPDATE
+    compose (different keys never read each other's pending write, so reading the
+    original column is correct). ``item`` is bound as a jsonb Python object and
+    wrapped in a one-element jsonb array so ``||`` appends rather than merges.
+
+    The race-critical run state (``docs_ingested`` / ``docs_failed``) is plain SQL
+    counter expressions; these append-only ``stats`` arrays are best-effort
+    progress detail (§7.8.2).
+    """
+    existing = func.coalesce(IngestionRun.stats[key], func.jsonb_build_array())
+    return func.jsonb_set(base, _jsonb_path(key), existing.op("||")(_jsonb([item])), True)
+
+
+def _jsonb_array_append(key: str, item: Any) -> Any:
+    """Append ``item`` to ``stats[key]`` (the single-append case). See ``_jsonb_append``."""
+    return _jsonb_append(IngestionRun.stats, key, item)
+
+
+# ---------------------------------------------------------------------------
+# Startup / shutdown — engine + provider lifecycle.
+# ---------------------------------------------------------------------------
+
+
+async def on_startup(ctx: dict[str, Any]) -> None:
+    """Initialize logging, the async engine/sessionmaker, and the LLM provider.
+
+    The provider is constructed with a :class:`SqlAlchemyLLMCallRecorder` bound to
+    the worker's sessionmaker, so every LLM call the pipeline makes writes its
+    ``llm_calls`` row on its own short-lived transaction (telemetry never rides
+    the document's unit of work). Both are stashed on ``ctx`` for the jobs.
+    """
+    configure_logging()
+    init_engine()
+    sessionmaker = get_sessionmaker()
+    # A fresh provider singleton wired to the DB recorder (drop any stale one a
+    # prior worker process in the same interpreter may have created).
+    reset_provider()
+    provider = get_provider(SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker))
+    ctx["provider"] = provider
+    logger.info("worker.startup", max_jobs=_MAX_JOBS, job_timeout_s=_JOB_TIMEOUT_SECONDS)
+
+
+async def on_shutdown(ctx: dict[str, Any]) -> None:
+    """Dispose the async engine (and drop the provider singleton) on shutdown."""
+    await dispose_engine()
+    reset_provider()
+    logger.info("worker.shutdown")
+
+
+# ---------------------------------------------------------------------------
+# Job: run_source_ingestion — the fan-out.
+# ---------------------------------------------------------------------------
+
+
+async def run_source_ingestion(ctx: dict[str, Any], source_id: str) -> dict[str, Any]:
+    """Fan-out: discover a source's documents, insert pending rows, enqueue them.
+
+    Steps (§7.8.1, §4.1):
+    1. Load the ``sources`` row and resolve its connector via
+       ``CONNECTOR_REGISTRY[source.source_key]``.
+    2. Compute the incremental watermark from the most recent COMPLETED run.
+    3. Create the ``ingestion_runs`` row (``status='running'``) and commit it so
+       it is immediately visible to the admin poller and the per-doc jobs.
+    4. Stream ``connector.fetch(since=watermark)``: dedupe on
+       ``documents.content_hash`` (skip if a row already exists — counted in
+       ``stats.skipped_duplicates``), else insert a ``pending`` row (SAVEPOINT-
+       guarded so a concurrent duplicate insert cannot poison the transaction).
+    5. Record ``docs_discovered`` and enqueue one ``ingest_document(run_id, id)``
+       per new pending row.
+    6. If nothing was discovered, mark the run ``completed`` immediately (no
+       per-doc job will ever flip it).
+
+    Returns a small summary dict (also the ARQ job result) with the ``run_id``,
+    ``docs_discovered`` and ``skipped_duplicates`` counts.
+    """
+    sid = uuid.UUID(source_id)
+    sessionmaker = get_sessionmaker()
+    redis = ctx["redis"]
+
+    async with sessionmaker() as session:
+        source = await session.get(Source, sid)
+        if source is None:
+            raise RuntimeError(f"run_source_ingestion: source {sid} not found")
+
+        connector_cls = CONNECTOR_REGISTRY.get(source.source_key)
+        if connector_cls is None:
+            raise RuntimeError(
+                f"run_source_ingestion: no connector registered for source_key "
+                f"{source.source_key!r} (known: {sorted(CONNECTOR_REGISTRY)})"
+            )
+        connector = connector_cls()
+        source_key = source.source_key
+
+        watermark = await _latest_watermark(session, sid)
+
+        run = IngestionRun(source_id=sid, status="running", stats={"trace_ids": []})
+        session.add(run)
+        await session.flush()
+        run_id = run.id
+        await session.commit()
+
+    logger.info(
+        "ingestion.run_started",
+        run_id=str(run_id),
+        source_id=str(sid),
+        source_key=source_key,
+        since=watermark.isoformat() if watermark else None,
+    )
+
+    # Everything from discovery onward is guarded: a failure here is a fan-out
+    # abort, so the run is stamped ``failed`` (§7.8.2: "failed means the fan-out
+    # job itself aborted, with the cause in error_detail") and re-raised for ARQ
+    # to retry. Without this a discovery error would orphan the run at ``running``.
+    try:
+        new_document_ids: list[uuid.UUID] = []
+        skipped_duplicates = 0
+
+        async with sessionmaker() as session:
+            async for raw in connector.fetch(watermark):
+                outcome = await _insert_pending_if_new(session, raw, sid)
+                if outcome is None:
+                    skipped_duplicates += 1
+                else:
+                    new_document_ids.append(outcome)
+            await session.commit()
+
+        discovered = len(new_document_ids)
+
+        # Record discovery counts on the run (skipped count into stats).
+        async with sessionmaker() as session:
+            await session.execute(
+                update(IngestionRun)
+                .where(IngestionRun.id == run_id)
+                .values(
+                    docs_discovered=discovered,
+                    stats=func.jsonb_set(
+                        IngestionRun.stats,
+                        _jsonb_path("skipped_duplicates"),
+                        _jsonb(skipped_duplicates),
+                        True,
+                    ),
+                )
+            )
+            await session.commit()
+
+        # Enqueue one per-document job; the unique job id keeps a redelivered
+        # fan-out from double-enqueuing the same document.
+        for document_id in new_document_ids:
+            await redis.enqueue_job(
+                "ingest_document",
+                str(run_id),
+                str(document_id),
+                _job_id=f"ingest_document:{run_id}:{document_id}",
+            )
+    except Exception as exc:  # noqa: BLE001 — mark the run failed, then re-raise
+        await _mark_run_failed(sessionmaker, run_id, str(exc))
+        logger.error("ingestion.run_fanout_failed", run_id=str(run_id), error=str(exc))
+        raise
+
+    # No documents discovered -> no per-doc job will ever complete the run, so
+    # complete it here (terminal success, zero docs).
+    if discovered == 0:
+        await _try_complete_run(sessionmaker, run_id)
+
+    logger.info(
+        "ingestion.run_fanned_out",
+        run_id=str(run_id),
+        docs_discovered=discovered,
+        skipped_duplicates=skipped_duplicates,
+    )
+    return {
+        "run_id": str(run_id),
+        "docs_discovered": discovered,
+        "skipped_duplicates": skipped_duplicates,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Job: ingest_document — the per-document pipeline driver.
+# ---------------------------------------------------------------------------
+
+
+async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) -> dict[str, Any]:
+    """Run the P2.6 pipeline over one pending document and advance run counters.
+
+    Drives ``run_ingestion_for_document`` (which commits the document's own unit
+    of work — artifacts on success, the ``status='failed'`` marker on a structural
+    failure), then in a SEPARATE committing session atomically bumps the run's
+    ``docs_ingested`` (terminal ``processed``/``skipped``) or ``docs_failed``
+    (terminal ``failed``) counter via a SQL expression, records a ``failed_docs``
+    entry on failure, and attempts the terminal completion flip.
+
+    After a successful persist, enqueues the Phase-4 follow-up jobs for each new
+    event — see the ``TODO(P4)`` seam below.
+
+    Returns the per-document outcome dict (also the ARQ job result).
+    """
+    rid = uuid.UUID(run_id)
+    did = uuid.UUID(document_id)
+    sessionmaker = get_sessionmaker()
+    provider: LLMProvider = ctx.get("provider") or get_provider(
+        SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker)
+    )
+    trace_id = str(uuid.uuid4())
+
+    async with sessionmaker() as session:
+        source_id = await _source_id_for_run(session, rid)
+        result = await run_ingestion_for_document(
+            provider,
+            session,
+            did,
+            source_id=source_id,
+            trace_id=trace_id,
+            ingestion_run_id=rid,
+        )
+
+    failed = result.status == "failed"
+
+    # Atomic counter bump (SQL expression — never read-modify-write, so concurrent
+    # ingest_document jobs cannot lose a count) + best-effort stats append, in one
+    # UPDATE. The trace_id is recorded for every document; on failure the
+    # counter is docs_failed and a failed_docs entry is appended, else docs_ingested.
+    async with sessionmaker() as session:
+        values: dict[str, Any] = {}
+        # Always record this document's trace id (one append).
+        stats_expr = _jsonb_array_append("trace_ids", trace_id)
+        if failed:
+            detail = "; ".join(f"{e['node']}: {e['message']}" for e in result.errors)
+            failed_entry = {
+                "document_id": str(did),
+                "stage": result.errors[-1]["node"] if result.errors else "unknown",
+                "message": detail[:500],
+            }
+            values["docs_failed"] = IngestionRun.docs_failed + 1
+            # Fold the failed_docs append onto the trace_ids append so both land in
+            # one UPDATE (each append over the base ``stats`` independently would
+            # clobber the other — ``_jsonb_append`` composes over a prior expr).
+            stats_expr = _jsonb_append(stats_expr, "failed_docs", failed_entry)
+        else:
+            values["docs_ingested"] = IngestionRun.docs_ingested + 1
+        values["stats"] = stats_expr
+        await session.execute(update(IngestionRun).where(IngestionRun.id == rid).values(**values))
+        await session.commit()
+
+    # Phase-4 follow-up seam (§4.0 trigger matrix, §4.1 persist note): for each
+    # new event this document produced, enqueue the impact + alert jobs. Their
+    # consumers (intelligence_agent / alert_agent) are Phase 4, so this is a
+    # named, marked seam — NOT wired now.
+    if not failed and result.event_count > 0 and result.document_id is not None:
+        await _enqueue_event_followups(ctx, result.document_id)
+
+    # Attempt the terminal completion flip (race-safe; only the last job wins).
+    completed = await _try_complete_run(sessionmaker, rid)
+
+    logger.info(
+        "ingestion.document_done",
+        run_id=run_id,
+        document_id=document_id,
+        status=result.status,
+        chunks=result.chunk_count,
+        events=result.event_count,
+        run_completed=completed,
+        trace_id=trace_id,
+    )
+    return {
+        "document_id": document_id,
+        "status": result.status,
+        "chunk_count": result.chunk_count,
+        "event_count": result.event_count,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Phase-4 follow-up seam.
+# ---------------------------------------------------------------------------
+
+
+async def _enqueue_event_followups(ctx: dict[str, Any], document_id: uuid.UUID) -> None:
+    """Enqueue the Phase-4 per-event follow-up jobs (TODO(P4): wire consumers).
+
+    Per §4.1's persist note + §4.0's agent-communication trigger matrix, after a
+    document's events commit the pipeline enqueues, for each new event:
+      - ``assess_event_impact(event_id)``      -> intelligence_agent (Phase 4)
+      - ``evaluate_alert_rules(event_id=...)`` -> alert_agent       (Phase 4)
+
+    Those job CONSUMERS do not exist until Phase 4, so enqueuing here would fill
+    the queue with jobs no worker function handles. P2.7 therefore establishes the
+    seam (the exact job names + payload shape + the event-id query) but leaves the
+    enqueue itself as a TODO so Phase 4 fills it in one place.
+
+    TODO(P4): when intelligence_agent + alert_agent register
+    ``assess_event_impact`` / ``evaluate_alert_rules`` in ``WorkerSettings``,
+    replace this body with::
+
+        from app.models.event import Event
+        async with get_sessionmaker()() as session:
+            event_ids = (
+                await session.execute(
+                    select(Event.id).where(Event.document_id == document_id)
+                )
+            ).scalars().all()
+        for event_id in event_ids:
+            await ctx["redis"].enqueue_job("assess_event_impact", str(event_id))
+            await ctx["redis"].enqueue_job(
+                "evaluate_alert_rules", subject_type="event", subject_id=str(event_id)
+            )
+    """
+    # Intentionally a no-op in P2.7 (see TODO(P4) above). The argument is bound so
+    # the seam's signature is the one Phase 4 fills.
+    _ = (ctx, document_id)
+
+
+# ---------------------------------------------------------------------------
+# Helpers — watermark, dedup-insert, run completion, counter plumbing.
+# ---------------------------------------------------------------------------
+
+
+async def _latest_watermark(session: AsyncSession, source_id: uuid.UUID) -> datetime | None:
+    """The incremental ``since`` watermark for a source's next run.
+
+    The ``finished_at`` (or ``started_at`` fallback) of the most recent
+    ``status='completed'`` ``ingestion_runs`` row for this source; ``None`` when
+    the source has never completed a run (full backfill). Documents are yielded in
+    ascending ``published_at``, so a watermark at the last completed run's finish
+    time skips everything already ingested.
+    """
+    run = (
+        await session.execute(
+            select(IngestionRun)
+            .where(IngestionRun.source_id == source_id, IngestionRun.status == "completed")
+            .order_by(IngestionRun.started_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if run is None:
+        return None
+    return run.finished_at or run.started_at
+
+
+async def _insert_pending_if_new(
+    session: AsyncSession, raw: RawDocument, source_id: uuid.UUID
+) -> uuid.UUID | None:
+    """Insert a ``pending`` ``documents`` row for ``raw`` unless its hash exists.
+
+    Dedupes on ``documents.content_hash`` (the FR-4 skip): returns ``None`` when a
+    row with that hash already exists (a skipped duplicate), else inserts a fresh
+    ``pending`` row and returns its id. The insert is SAVEPOINT-guarded so a
+    concurrent fan-out inserting the same hash trips ``uq_documents_content_hash``
+    inside the savepoint only — the outer transaction stays usable and the
+    duplicate is recovered as a skip (same safety the P2.6 ``fetch`` node uses).
+    """
+    content_hash = compute_content_hash(raw.body_markdown)
+    existing = (
+        await session.execute(select(Document.id).where(Document.content_hash == content_hash))
+    ).scalar_one_or_none()
+    if existing is not None:
+        return None
+
+    document = Document(
+        source_id=source_id,
+        doc_type=raw.doc_type,
+        title=raw.title,
+        url=str(raw.url),
+        published_at=raw.published_at,
+        raw_text=raw.body_markdown,
+        content_hash=content_hash,
+        language="en",
+        status="pending",
+        is_synthetic=raw.is_synthetic,
+    )
+    try:
+        async with session.begin_nested():
+            session.add(document)
+            await session.flush()
+    except IntegrityError:
+        # A concurrent fan-out won the race; the savepoint rolled back (outer txn
+        # intact). Treat as a skipped duplicate.
+        logger.info("ingestion.fanout_insert_race_lost", content_hash=content_hash)
+        return None
+    return document.id
+
+
+async def _source_id_for_run(session: AsyncSession, run_id: uuid.UUID) -> uuid.UUID:
+    """Look up the ``source_id`` of an ``ingestion_runs`` row."""
+    source_id = (
+        await session.execute(select(IngestionRun.source_id).where(IngestionRun.id == run_id))
+    ).scalar_one_or_none()
+    if source_id is None:
+        raise RuntimeError(f"ingest_document: ingestion_run {run_id} not found")
+    return source_id
+
+
+async def _try_complete_run(
+    sessionmaker: async_sessionmaker[AsyncSession], run_id: uuid.UUID
+) -> bool:
+    """Flip the run to ``completed`` iff all discovered docs have finished.
+
+    Race-safe terminal mark: a single atomic conditional UPDATE sets
+    ``status='completed'`` + ``finished_at=now()`` only while the run is still
+    open (``finished_at IS NULL``) AND every discovered document has reported in
+    (``docs_ingested + docs_failed >= docs_discovered``). Concurrent
+    ``ingest_document`` jobs all run this after bumping their counter; the
+    ``finished_at IS NULL`` guard means exactly one wins the flip (the one whose
+    bump made the run reach its discovered count). Returns ``True`` if THIS call
+    performed the flip.
+
+    ``completed`` is terminal even when ``docs_failed > 0`` (§7.8.2: per-document
+    failures are visible via the counters/stats, not a separate run state).
+    """
+    async with sessionmaker() as session:
+        result = type_cast(
+            "CursorResult[Any]",
+            await session.execute(
+                update(IngestionRun)
+                .where(
+                    IngestionRun.id == run_id,
+                    IngestionRun.finished_at.is_(None),
+                    (IngestionRun.docs_ingested + IngestionRun.docs_failed)
+                    >= IngestionRun.docs_discovered,
+                )
+                .values(status="completed", finished_at=func.now())
+            ),
+        )
+        await session.commit()
+    flipped = bool(result.rowcount)
+    if flipped:
+        logger.info("ingestion.run_completed", run_id=str(run_id))
+    return flipped
+
+
+async def _mark_run_failed(
+    sessionmaker: async_sessionmaker[AsyncSession], run_id: uuid.UUID, detail: str
+) -> None:
+    """Stamp the run ``failed`` with ``detail`` on ``error_detail`` (fan-out abort).
+
+    Terminal failure of the fan-out job itself (§7.8.2): sets ``status='failed'``,
+    ``finished_at=now()`` and the cause on ``error_detail`` (truncated). Runs in its
+    own committing session so the marker is durable even though the fan-out's own
+    transaction has been rolled back.
+    """
+    async with sessionmaker() as session:
+        await session.execute(
+            update(IngestionRun)
+            .where(IngestionRun.id == run_id)
+            .values(status="failed", finished_at=func.now(), error_detail=detail[:2000])
+        )
+        await session.commit()
+
+
+# ---------------------------------------------------------------------------
+# WorkerSettings — the single ARQ entry point.
+# ---------------------------------------------------------------------------
+
+
+class WorkerSettings:
+    """ARQ worker configuration consumed by ``arq app.worker.WorkerSettings``.
+
+    Registers the two ingestion jobs and wires the engine/provider lifecycle. The
+    Phase-4 cron jobs (``compose_daily_briefing`` 06:00 UTC, ``detect_trends``
+    hourly, ``sweep_stalled_work``, ``prune_orphaned_checkpoints``) and the
+    on-demand P4 jobs (``assess_event_impact`` / ``evaluate_alert_rules``) are NOT
+    registered here yet — see ``TODO(P4)`` below and the seam in
+    ``_enqueue_event_followups``.
+    """
+
+    functions = [run_source_ingestion, ingest_document]
+    # TODO(P4): cron_jobs = [cron(compose_daily_briefing, hour=6, minute=0),
+    #                        cron(detect_trends, minute=15),
+    #                        cron(sweep_stalled_work, hour=5, minute=0),
+    #                        cron(prune_orphaned_checkpoints, weekday=6, hour=4)]
+    #           and add assess_event_impact / evaluate_alert_rules to `functions`
+    #           once intelligence_agent + alert_agent land.
+
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url or "redis://localhost:6379")
+    on_startup = on_startup
+    on_shutdown = on_shutdown
+    max_jobs = _MAX_JOBS
+    job_timeout = _JOB_TIMEOUT_SECONDS
+    keep_result = _KEEP_RESULT_SECONDS
+
+
+__all__ = [
+    "WorkerSettings",
+    "run_source_ingestion",
+    "ingest_document",
+    "on_startup",
+    "on_shutdown",
+]

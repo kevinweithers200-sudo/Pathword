@@ -21,6 +21,18 @@ services:
     command: ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
   # ---------------------------------------------------------------------------
+  # worker — hot-reload dev override (§3.5.5)
+  # Same bind-mount pattern as backend; arq's --watch reloads the worker on code
+  # changes. The /data/mock read-only mount stays from the base file.
+  # ---------------------------------------------------------------------------
+  worker:
+    volumes:
+      - ../backend:/app
+      - ../scripts:/app/scripts
+      - /app/.venv  # after dependency changes: docker compose down -v && ... up -d --build (stale venv otherwise)
+    command: ["uv", "run", "arq", "app.worker.WorkerSettings", "--watch", "app"]
+
+  # ---------------------------------------------------------------------------
   # frontend — hot-reload dev override (§3.5.5)
   # Bind-mounts source and runs `next dev`. Anonymous volumes over
   # /app/node_modules and /app/.next keep the image-built deps and the

@@ -1,8 +1,18 @@
 """Application configuration via pydantic-settings."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The repo-root ``data/mock`` directory, resolved relative to THIS file for a
+# host/dev run (config.py lives at backend/app/core/config.py → 4 parents up is
+# the repo root). In the worker container the source tree is copied to ``/app``
+# (no ``data/mock`` alongside it) and the corpus is bind-mounted at ``/data/mock``
+# instead (§3.5), so the worker compose service overrides ``MOCK_DATA_DIR`` to
+# that mount. This default keeps host-side tooling (scripts, the unit connector)
+# working with no env set.
+_REPO_ROOT_MOCK_DIR: Path = Path(__file__).resolve().parents[3] / "data" / "mock"
 
 
 class Settings(BaseSettings):
@@ -22,6 +32,11 @@ class Settings(BaseSettings):
     jwt_secret: str = ""
     app_version: str = "0.1.0"
     log_level: str = "INFO"
+    # Directory the ``MockSourceConnector`` streams ``*.json`` mock documents
+    # from. Defaults to the repo-relative ``data/mock`` for host/dev use; the
+    # worker container sets ``MOCK_DATA_DIR=/data/mock`` because the corpus is
+    # bind-mounted there rather than copied into the image (§3.5, P2.7).
+    mock_data_dir: str = str(_REPO_ROOT_MOCK_DIR)
 
 
 @lru_cache
