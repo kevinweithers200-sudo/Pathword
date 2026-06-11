@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api.v1.routers import admin as admin_router
+from app.api.v1.routers import alert_rules as alert_rules_router
 from app.api.v1.routers import alerts as alerts_router
 from app.api.v1.routers import auth as auth_router
 from app.api.v1.routers import briefings as briefings_router
@@ -42,6 +43,7 @@ router.include_router(competitors_router.router, prefix="/competitors", tags=["c
 router.include_router(trends_router.router, prefix="/trends", tags=["trends"])
 router.include_router(insights_router.router, prefix="/insights", tags=["insights"])
 router.include_router(alerts_router.router, prefix="/alerts", tags=["alerts"])
+router.include_router(alert_rules_router.router, prefix="/alert-rules", tags=["alert-rules"])
 router.include_router(briefings_router.router, prefix="/briefings", tags=["briefings"])
 
 

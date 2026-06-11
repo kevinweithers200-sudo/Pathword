@@ -74,3 +74,15 @@ class IngestionRunResponse(ApiModel):
     cost_usd: float
     created_at: datetime
     updated_at: datetime
+
+
+class JobTriggeredResponse(ApiModel):
+    """``POST /admin/jobs/{jobName}`` 202 body (§7.8.3).
+
+    Echoes the enqueued ARQ job id (``arq:<job_id>``), the friendly ``jobName``
+    that was requested, and when it was enqueued.
+    """
+
+    job_id: str
+    job_name: str
+    enqueued_at: datetime

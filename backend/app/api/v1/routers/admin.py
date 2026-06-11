@@ -30,6 +30,7 @@ unauthenticated gets 401, both via the §7.1.2 envelope.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -45,6 +46,7 @@ from app.core.errors import (
     ApiError,
 )
 from app.core.pagination import CursorPage, clamp_limit, decode_keyset, encode_cursor
+from app.models.audit_log import AuditLog
 from app.models.ingestion_run import IngestionRun
 from app.models.llm_call import LLMCall
 from app.models.source import Source
@@ -53,12 +55,22 @@ from app.schemas.admin import (
     IngestionRunAcceptedResponse,
     IngestionRunResponse,
     IngestionRunTriggerRequest,
+    JobTriggeredResponse,
 )
 
 router = APIRouter()
 
 # Only "mock" is wired for the MVP; this is the seed row's source_key (§5.9 seed).
 _MOCK_SOURCE_KEY = "mock"
+
+# §7.8.3 friendly job name → the ARQ cron function registered in app.worker.
+_JOB_NAME_TO_ARQ = {
+    "run_briefing": "compose_daily_briefing",
+    "run_trend_detection": "detect_trends",
+}
+
+# §7.1.2 registry code for an unknown {jobName} on the admin job trigger.
+JOB_NOT_FOUND = "JOB_NOT_FOUND"
 
 # The admin who triggers a run is the dependency-injected admin user (below).
 RequireAdmin = Depends(require_roles("admin"))
@@ -357,6 +369,64 @@ async def get_ingestion_run(
     run, source_key = row
     costs = await _costs_for_runs(session, [run])
     return _run_to_response(run, source_key, costs[run.id])
+
+
+@router.post(
+    "/jobs/{job_name}",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobTriggeredResponse,
+    summary="Trigger a scheduled job on demand (admin)",
+)
+async def trigger_job(
+    job_name: str,
+    session: DbSession,
+    arq_pool: ArqPool,
+    admin: User = RequireAdmin,
+) -> JobTriggeredResponse:
+    """Enqueue one of the registered cron jobs on demand (§7.8.3).
+
+    ``job_name`` ∈ ``{run_briefing, run_trend_detection}`` maps to the ARQ cron
+    function in ``app.worker``. Every trigger writes an ``audit_log`` row
+    (``admin.job.triggered``). Unknown name → ``404 JOB_NOT_FOUND`` with
+    ``details.knownJobs``; a queue outage → ``503 ENQUEUE_FAILED``.
+    """
+    arq_func = _JOB_NAME_TO_ARQ.get(job_name)
+    if arq_func is None:
+        raise ApiError(
+            JOB_NOT_FOUND,
+            f"Unknown job '{job_name}'.",
+            status=404,
+            details={"knownJobs": sorted(_JOB_NAME_TO_ARQ)},
+        )
+
+    try:
+        job = await arq_pool.enqueue_job(arq_func)
+    except Exception as exc:
+        raise ApiError(
+            ENQUEUE_FAILED,
+            "Could not enqueue the job; please retry.",
+            status=503,
+        ) from exc
+    if job is None:
+        # enqueue_job only returns None when a job with the same explicit id is
+        # already queued; we pass no id, so this is an unexpected queue fault.
+        raise ApiError(ENQUEUE_FAILED, "Could not enqueue the job; please retry.", status=503)
+
+    session.add(
+        AuditLog(
+            user_id=admin.id,
+            action="admin.job.triggered",
+            resource_type="admin_job",
+            detail={"job_name": job_name},
+        )
+    )
+    await session.commit()
+
+    return JobTriggeredResponse(
+        job_id=f"arq:{job.job_id}",
+        job_name=job_name,
+        enqueued_at=datetime.now(UTC),
+    )
 
 
 __all__: list[str] = ["router"]
