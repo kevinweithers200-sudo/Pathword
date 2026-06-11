@@ -1,0 +1,119 @@
+"""MockSourceConnector — streams mock documents from ``data/mock/*.json``.
+
+This is a thin loader: it reads the on-disk records already validated by
+:class:`~app.schemas.mock_document.MockDocument`, maps them to
+:class:`~app.ingestion.connectors.base.RawDocument`, and yields them in
+deterministic ascending ``(published_at, external_id)`` order with optional
+``since``-based filtering.
+
+File I/O is synchronous (``Path.read_text`` / ``json.loads``).  Reading ~150
+small JSON files synchronously inside an async generator is acceptable for an
+MVP mock connector: the files are small, local, and read once per pipeline
+run.  A real connector would use ``anyio.Path`` or ``asyncio.to_thread`` for
+genuine async I/O.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from datetime import datetime
+from pathlib import Path
+
+from app.ingestion.connectors.base import RawDocument, SourceConnector
+from app.schemas.mock_document import MockDocument
+
+# Resolve default mock directory relative to the repo root:
+# this file lives at  backend/app/ingestion/connectors/mock.py
+# repo root is        ../../../../           (4 parents up)
+_DEFAULT_MOCK_DIR: Path = Path(__file__).resolve().parents[4] / "data" / "mock"
+
+_EXCLUDED_FILES: frozenset[str] = frozenset({"manifest.json", "GROUND_TRUTH.json"})
+
+
+class MockSourceConnector(SourceConnector):
+    """Connector that streams synthetic documents from ``data/mock/*.json``.
+
+    ``source_key = "mock"`` matches the seed row inserted by P1.7 and the
+    ``source_key`` column in the ``sources`` table.
+
+    Args:
+        mock_dir: Path to the directory containing ``*.json`` mock files.
+            Defaults to ``<repo_root>/data/mock``.
+    """
+
+    source_key = "mock"
+
+    def __init__(self, mock_dir: Path | None = None) -> None:
+        self._mock_dir: Path = mock_dir if mock_dir is not None else _DEFAULT_MOCK_DIR
+
+    async def fetch(self, since: datetime | None) -> AsyncIterator[RawDocument]:  # type: ignore[override]
+        """Yield all mock documents in ascending ``(published_at, external_id)`` order.
+
+        Args:
+            since: If ``None``, yield all 150 records.  If a
+                :class:`~datetime.datetime`, yield only records whose
+                ``published_at`` is strictly *after* ``since``.
+
+        Yields:
+            :class:`RawDocument` with ``is_synthetic=True`` and
+            ``external_id`` mapped from the on-disk ``id`` field.
+        """
+        json_files = [
+            p
+            for p in self._mock_dir.glob("*.json")
+            if p.name not in _EXCLUDED_FILES
+        ]
+
+        docs: list[RawDocument] = []
+        for path in json_files:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            mock_doc = MockDocument.model_validate(raw)
+            doc = RawDocument(
+                external_id=mock_doc.id,
+                doc_type=mock_doc.doc_type,
+                source_name=mock_doc.source_name,
+                title=mock_doc.title,
+                url=mock_doc.url,
+                published_at=mock_doc.published_at,
+                competitor_name=mock_doc.competitor_name,
+                body_markdown=mock_doc.body_markdown,
+                is_synthetic=mock_doc.is_synthetic,
+            )
+            docs.append(doc)
+
+        # Sort for determinism: primary key = published_at, tiebreak = external_id.
+        docs.sort(key=lambda d: (d.published_at, d.external_id))
+
+        for doc in docs:
+            if since is not None and doc.published_at <= since:
+                continue
+            yield doc
+
+    async def healthcheck(self) -> bool:
+        """Return ``True`` iff the mock directory and its manifest are valid.
+
+        Checks:
+        - ``mock_dir`` exists and is a directory.
+        - ``manifest.json`` exists and is valid JSON.
+        - The number of ``*.json`` data files (excluding manifest / ground-truth)
+          equals the count declared in the manifest.
+
+        Returns ``False`` on *any* exception so callers need not handle errors.
+        """
+        try:
+            if not self._mock_dir.is_dir():
+                return False
+            manifest_path = self._mock_dir / "manifest.json"
+            if not manifest_path.exists():
+                return False
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            expected_count: int = manifest["generated_with"]["count"]
+            actual_count = sum(
+                1
+                for p in self._mock_dir.glob("*.json")
+                if p.name not in _EXCLUDED_FILES
+            )
+            return actual_count == expected_count
+        except Exception:  # noqa: BLE001
+            return False
