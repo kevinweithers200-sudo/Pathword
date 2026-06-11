@@ -11,17 +11,27 @@ Pure functions — no database. Covers:
 - type confusion: a refresh token decoded as ``access`` is rejected with
   ``AUTH_TOKEN_INVALID``.
 - tamper / malformed tokens are rejected.
+- algorithm pinning (§13.1): an ``alg=none`` token and a correctly-HS256-signed
+  token under the *wrong* secret are both rejected — these fail if the
+  ``algorithms=[HS256]`` pin in ``decode_token`` is ever loosened.
+- required-claim hardening: a token with no ``exp`` claim is rejected rather
+  than silently decoding to a never-expiring token.
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
+from jose import jwt
 
 from app.core import security
+from app.core.config import get_settings
 from app.core.errors import AUTH_TOKEN_EXPIRED, AUTH_TOKEN_INVALID, ApiError
 from app.core.security import (
     create_access_token,
@@ -30,6 +40,12 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+
+
+def _b64url(data: dict[str, Any]) -> str:
+    """Base64url-encode a JSON object with no padding (JWS segment encoding)."""
+    raw = json.dumps(data, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
 @dataclass
@@ -169,3 +185,88 @@ def test_garbage_token_rejected() -> None:
     with pytest.raises(ApiError) as exc_info:
         decode_token("not-a-jwt", "access")
     assert exc_info.value.code == AUTH_TOKEN_INVALID
+
+
+# --- Algorithm pinning (§13.1) ---------------------------------------------
+
+
+def test_alg_none_token_rejected() -> None:
+    """An unsigned ``alg=none`` token is rejected (algorithm-pin defence).
+
+    Crafts a header of ``{"alg":"none","typ":"JWT"}`` with an otherwise-valid
+    payload and an empty signature segment. ``decode_token`` pins
+    ``algorithms=[HS256]``, so jose refuses the ``none`` alg and raises
+    ``AUTH_TOKEN_INVALID``. This test FAILS if the algorithm pin is loosened
+    to accept ``none``.
+    """
+    now = datetime.now(UTC)
+    header = {"alg": "none", "typ": "JWT"}
+    payload = {
+        "sub": str(uuid.uuid4()),
+        "role": "analyst",
+        "type": "access",
+        "jti": str(uuid.uuid4()),
+        "exp": int((now + timedelta(minutes=30)).timestamp()),
+    }
+    # JWS with an empty signature segment (unsigned token).
+    token = f"{_b64url(header)}.{_b64url(payload)}."
+
+    with pytest.raises(ApiError) as exc_info:
+        decode_token(token, "access")
+    assert exc_info.value.code == AUTH_TOKEN_INVALID
+    assert exc_info.value.status == 401
+
+
+def test_token_signed_with_wrong_secret_rejected() -> None:
+    """A correctly-HS256-signed token under the WRONG secret is rejected.
+
+    The alg is right (HS256) but the signing key differs from the configured
+    ``jwt_secret``, so signature verification fails and ``decode_token`` raises
+    ``AUTH_TOKEN_INVALID``. Together with :func:`test_alg_none_token_rejected`
+    this proves the decode is hardened against both ``alg=none`` and
+    algorithm/secret confusion.
+    """
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(uuid.uuid4()),
+        "role": "analyst",
+        "type": "access",
+        "jti": str(uuid.uuid4()),
+        "exp": int((now + timedelta(minutes=30)).timestamp()),
+    }
+    wrong_secret = get_settings().jwt_secret + "-not-the-real-secret"
+    forged = jwt.encode(payload, wrong_secret, algorithm="HS256")
+
+    with pytest.raises(ApiError) as exc_info:
+        decode_token(forged, "access")
+    assert exc_info.value.code == AUTH_TOKEN_INVALID
+    assert exc_info.value.status == 401
+
+
+# --- Required-claim hardening ----------------------------------------------
+
+
+def test_token_missing_exp_rejected() -> None:
+    """A token with no ``exp`` claim must RAISE, not decode to a forever-token.
+
+    ``decode_token`` passes ``require_exp=True`` to jose, which raises a plain
+    ``JWTError`` ("missing required key") for an absent ``exp`` — mapped to
+    ``AUTH_TOKEN_INVALID``. Without this hardening the missing claim would
+    silently become ``exp=0`` and the token would never be treated as expired.
+    """
+    secret = get_settings().jwt_secret
+    payload = {
+        "sub": str(uuid.uuid4()),
+        "role": "analyst",
+        "type": "access",
+        "jti": str(uuid.uuid4()),
+        # Deliberately no "exp".
+    }
+    token = jwt.encode(payload, secret, algorithm="HS256")
+
+    with pytest.raises(ApiError) as exc_info:
+        decode_token(token, "access")
+    # jose maps a missing required claim to JWTError -> AUTH_TOKEN_INVALID
+    # (not AUTH_TOKEN_EXPIRED); assert the code the implementation produces.
+    assert exc_info.value.code == AUTH_TOKEN_INVALID
+    assert exc_info.value.status == 401

@@ -19,6 +19,10 @@ and async fixtures run without explicit ``@pytest.mark.asyncio`` markers. Every
 async fixture pins ``loop_scope="session"`` so the session-scoped engine and the
 function-scoped session/connection share one event loop (asyncpg connections are
 loop-affine).
+
+Note: ``pathword_test`` is migration-seeded with reference data only (the 10
+topics from the data migration) — tests create their own users/rows inside the
+per-test transaction (``db_session``), which is rolled back afterwards.
 """
 
 from __future__ import annotations
@@ -30,8 +34,10 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
 import pytest
 import pytest_asyncio
+from httpx import ASGITransport
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -39,6 +45,9 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+
+from app.core.db import get_db_session
+from app.main import create_app
 
 # backend/ — the directory that contains ``alembic.ini`` and ``app``.
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -161,3 +170,40 @@ async def db_session(
     )
     async with maker() as session:
         yield session
+
+
+# ---------------------------------------------------------------------------
+# API integration seam (consumed by P2 integration tests).
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def app_client(db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
+    """Async HTTP client whose handlers share the per-test transactional session.
+
+    This is the dependency-override seam that **P2 integration tests** consume:
+    it builds the app via :func:`create_app`, overrides the
+    :func:`app.core.db.get_db_session` dependency so API handlers run against the
+    same savepoint-isolated :func:`db_session` as the test body (instead of the
+    module-singleton sessionmaker — which would commit to a real connection and
+    leak data across tests), and serves the app in-process over ASGI.
+
+    No test consumes it yet — it is the documented seam for P2. The
+    ``dependency_overrides`` map is cleared on teardown so the app instance is
+    left clean.
+    """
+    app = create_app()
+
+    async def _override_get_db_session() -> AsyncIterator[AsyncSession]:
+        # Yield the test's transactional session; do NOT close it here — its
+        # lifecycle (and rollback) is owned by the db_session/db_connection
+        # fixtures.
+        yield db_session
+
+    app.dependency_overrides[get_db_session] = _override_get_db_session
+    try:
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+    finally:
+        app.dependency_overrides.clear()

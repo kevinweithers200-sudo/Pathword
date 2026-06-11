@@ -126,7 +126,19 @@ def decode_token(token: str, expected_type: TokenType) -> TokenPayload:
     """
     settings = get_settings()
     try:
-        claims = jwt.decode(token, settings.jwt_secret, algorithms=[_ALGORITHM])
+        # ``algorithms=[_ALGORITHM]`` pins HS256 — this is the load-bearing
+        # defence against ``alg=none`` and algorithm-confusion attacks; do not
+        # loosen it. ``require_*`` forces ``exp``/``sub`` to be present so a
+        # token missing ``exp`` is rejected outright rather than silently
+        # decoding to a never-expiring token. (python-jose has no list-form
+        # ``require``; it uses these per-claim flags — ``type`` is not a
+        # registered claim, so it is enforced manually below.)
+        claims = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[_ALGORITHM],
+            options={"require_exp": True, "require_sub": True},
+        )
     except ExpiredSignatureError as exc:
         raise ApiError(
             AUTH_TOKEN_EXPIRED,
