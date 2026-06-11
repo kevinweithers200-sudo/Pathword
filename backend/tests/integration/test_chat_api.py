@@ -13,7 +13,8 @@ The app is built via :func:`create_app` with three dependency overrides:
 - ``get_checkpointer`` → a ``MemorySaver`` (the Postgres saver's behavior, offline).
 
 Coverage (the P3.7 task matrix):
-1. Create + list + ownership (a second user gets 404 SESSION_NOT_FOUND).
+1. Create + list + ownership (a second user gets 404 SESSION_NOT_FOUND on both GET
+   and POST /messages — the POST 404 is a plain JSON error, NOT a 200 stream).
 2. SSE happy path: node → token → citation → usage → done, ``id:`` strictly
    increasing, the user message persisted before/independent of the assistant row.
 3. Read-back: GET /{id} returns the turn's messages with resolved citations that
@@ -21,6 +22,8 @@ Coverage (the P3.7 task matrix):
 4. Restart path: a bogus-citation regen yields exactly one ``restart`` + a second
    ``generate_with_citations`` node and a ``partial`` ``done``.
 5. Auto-title: a no-title session is auto-titled from the first question.
+6. Refusal path: a low-confidence turn emits a ``verified`` no-citation ``done`` with
+   NO ``usage`` event (no generation row), and persists the refusal phrase.
 
 All marked ``@pytest.mark.integration`` (they need the dockerized Postgres for the
 hybrid SQL + the ``pathword_test`` schema).
@@ -192,6 +195,29 @@ def _happy_fake(session: AsyncSession) -> FakeLLMProvider:
     )
 
 
+_REFUSAL_QUERY = "What did Marqeta announce about quantum computing partnerships?"
+
+
+def _refusal_fake(session: AsyncSession) -> FakeLLMProvider:
+    """A fake driving a low-confidence refusal: rerank grades EVERY candidate 0.
+
+    Mirrors ``test_research_agent.py::test_refusal_on_low_confidence`` — no candidate
+    grades ≥ 2, so the agent refuses after rerank and NEVER reaches
+    ``generate_with_citations`` (so no generation ``llm_calls`` row, hence no ``usage``
+    event). The completion is present but unreachable.
+    """
+    return FakeLLMProvider(
+        recorder=SqlAlchemyLLMCallRecorder(session=session),
+        completions={"research_agent::generate_with_citations": "should not be reached"},
+        structured={
+            "research_agent::rewrite_query": _rewrite_payload(_REFUSAL_QUERY),
+            "research_agent::rerank": {
+                "ranking": [{"candidate_index": i, "relevance": 0} for i in range(len(_CORPUS))]
+            },
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # App-client builder (overrides session / provider / checkpointer / auth).
 # ---------------------------------------------------------------------------
@@ -312,6 +338,52 @@ async def test_create_list_and_ownership(db_session: AsyncSession) -> None:
     finally:
         await client2.aclose()
         app2.dependency_overrides.clear()
+
+
+async def test_post_message_ownership_404(db_session: AsyncSession) -> None:
+    """A SECOND user POSTing to ``POST /sessions/{id}/messages`` on the FIRST user's
+    session gets 404 SESSION_NOT_FOUND as a PLAIN JSON error — NOT a 200
+    ``text/event-stream`` that then errors mid-stream.
+
+    The ownership check runs BEFORE the StreamingResponse starts, so a non-owner never
+    opens a stream and never persists a user message into the victim's session."""
+    await _seed_corpus(db_session, FakeLLMProvider())
+    user = await _seed_user(db_session)
+    other = await _seed_user(db_session)
+
+    # First user creates a session.
+    app, client = _build_client(db_session, user=user)
+    try:
+        session_id = (await client.post("/api/v1/chat/sessions", json={"title": "T"})).json()["id"]
+    finally:
+        await client.aclose()
+        app.dependency_overrides.clear()
+
+    # Second user POSTs a message to it → 404 JSON error, no stream, no leaked message.
+    app2, client2 = _build_client(
+        db_session, user=other, provider=_happy_fake(db_session), checkpointer=MemorySaver()
+    )
+    try:
+        resp_post = await client2.post(
+            f"/api/v1/chat/sessions/{session_id}/messages",
+            json={"content": "leak attempt"},
+        )
+        assert resp_post.status_code == 404, resp_post.text
+        assert not resp_post.headers["content-type"].startswith("text/event-stream")
+        assert resp_post.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    finally:
+        await client2.aclose()
+        app2.dependency_overrides.clear()
+
+    # No user message leaked into the first user's session from the rejected POST.
+    leaked = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(ChatMessage)
+            .where(ChatMessage.session_id == uuid.UUID(session_id))
+        )
+    ).scalar_one()
+    assert leaked == 0, leaked
 
 
 # ---------------------------------------------------------------------------
@@ -606,3 +678,67 @@ async def test_auto_title_from_first_turn(db_session: AsyncSession) -> None:
     assert detail["title"] != "New conversation", detail["title"]
     # The auto-title is derived from the question (a prefix of it, since it is short).
     assert detail["title"] == _HAPPY_QUERY
+
+
+# ---------------------------------------------------------------------------
+# 6. Refusal path: a verified no-citation done with NO usage event.
+# ---------------------------------------------------------------------------
+
+
+async def test_sse_refusal_emits_no_usage_event(db_session: AsyncSession) -> None:
+    """A low-confidence (refusal) turn completes with a ``verified`` no-citation
+    ``done`` and emits NO ``usage`` event.
+
+    Rerank grades every candidate 0, so the agent refuses after rerank and never reaches
+    ``generate_with_citations`` — there is no generation ``llm_calls`` row, so
+    ``run_research`` skips the ``usage`` event (rather than failing). The stream still
+    completes (a refusal is a verified, no-citation turn), and the persisted assistant
+    message is the refusal phrase with zero citations on read-back."""
+    await _seed_corpus(db_session, FakeLLMProvider())
+    user = await _seed_user(db_session)
+    provider = _refusal_fake(db_session)
+
+    app, client = _build_client(
+        db_session, user=user, provider=provider, checkpointer=MemorySaver()
+    )
+    try:
+        session_id = (await client.post("/api/v1/chat/sessions", json={"title": "T"})).json()["id"]
+        async with client.stream(
+            "POST",
+            f"/api/v1/chat/sessions/{session_id}/messages",
+            json={"content": _REFUSAL_QUERY},
+        ) as resp:
+            assert resp.status_code == 200, resp.text
+            assert resp.headers["content-type"].startswith("text/event-stream")
+            lines = [line async for line in resp.aiter_lines()]
+
+        detail = (await client.get(f"/api/v1/chat/sessions/{session_id}")).json()
+    finally:
+        await client.aclose()
+        app.dependency_overrides.clear()
+
+    frames = _parse_sse(lines)
+    events = [f["event"] for f in frames]
+
+    # (a) A done event, verificationStatus=verified, and ZERO citation events.
+    assert "done" in events, frames
+    assert "error" not in events, frames
+    assert "citation" not in events, frames
+    done = next(f["data"] for f in frames if f["event"] == "done")
+    assert done["verificationStatus"] == "verified", done
+    assert done["sessionId"] == session_id
+
+    # (b) NO usage event (the generation row never existed → run_research skips it).
+    assert "usage" not in events, frames
+
+    # id: numbers are still strictly increasing 1..n (a complete, well-formed stream).
+    ids = [f["id"] for f in frames]
+    assert ids == list(range(1, len(ids) + 1)), ids
+
+    # (c) The persisted assistant message is the refusal phrase, with zero citations.
+    msgs = detail["messages"]
+    by_role = {m["role"]: m for m in msgs}
+    assert by_role["user"]["content"] == _REFUSAL_QUERY
+    assistant = by_role["assistant"]
+    assert assistant["content"].startswith("Not found in monitored sources.")
+    assert assistant["citations"] == [], assistant

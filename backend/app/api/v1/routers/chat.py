@@ -94,6 +94,13 @@ async def get_checkpointer(request: Request) -> BaseCheckpointSaver:
     ``INTERNAL_ERROR`` when absent (no DB configured / setup failed) — the same
     explicit-misconfiguration surface the ``get_provider`` dependency uses. Tests
     override this with a ``MemorySaver``.
+
+    Concurrency: the process shares ONE ``AsyncPostgresSaver`` connection. Concurrent
+    chat turns are lock-serialized by the saver (it guards every DB op with an internal
+    ``asyncio.Lock``), so this is SAFE — concurrent turns never corrupt checkpoint
+    state — but they contend on (and serialize through) that single connection, which is
+    also a single point of failure. A pooled saver is a Phase 6 production-hardening
+    follow-up; do not add pooling here.
     """
     checkpointer: BaseCheckpointSaver | None = getattr(request.app.state, "checkpointer", None)
     if checkpointer is None:
@@ -210,9 +217,11 @@ def _sse_frame(seq: int, event: str, data: dict[str, Any]) -> str:
     """Render one §7.5.2 SSE frame: ``id: <n>\\nevent: <name>\\ndata: <json>\\n\\n``.
 
     ``data`` is compact JSON (no spaces) on a single line; ``id`` is the monotonic
-    sequence number enabling ``Last-Event-ID`` resume.
+    sequence number enabling ``Last-Event-ID`` resume. ``ensure_ascii=False`` ships
+    literal UTF-8 token deltas on the wire (not ``\\uXXXX`` escapes) — correct for a
+    ``text/event-stream`` response, whose charset is UTF-8 by definition.
     """
-    payload = json.dumps(data, separators=(",", ":"))
+    payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
     return f"id: {seq}\nevent: {event}\ndata: {payload}\n\n"
 
 

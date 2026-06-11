@@ -1262,9 +1262,11 @@ async def _final_generation_usage(
 
     Queries ``llm_calls`` for the LATEST ``generate_with_citations`` row of this turn
     (``trace_id`` = ``resolved_trace``, ``agent`` = ``research_agent``,
-    ``node`` = ``generate_with_citations``), ordered ``created_at DESC`` so the row is
-    the final generation pass — correct even after the single bounded repair (the
-    repair adds a SECOND, newer generate row). Returns the §7.5.2 ``usage`` fields
+    ``node`` = ``generate_with_citations``), ordered ``created_at DESC, id DESC`` so the
+    row is the final generation pass — correct even after the single bounded repair (the
+    repair adds a SECOND, newer generate row). The ``id`` tiebreak makes the pick
+    deterministic when two passes share a ``created_at`` (coarse timestamp granularity).
+    Returns the §7.5.2 ``usage`` fields
     (``model`` / ``promptTokens`` / ``completionTokens`` / ``costUsd`` / ``latencyMs``)
     or ``None`` when no generation row exists (e.g. a refusal that never generated),
     in which case the caller skips the usage event rather than failing.
@@ -1277,7 +1279,7 @@ async def _final_generation_usage(
             .where(LLMCall.trace_id == uuid.UUID(resolved_trace))
             .where(LLMCall.agent == AGENT_NAME)
             .where(LLMCall.node == "generate_with_citations")
-            .order_by(LLMCall.created_at.desc())
+            .order_by(LLMCall.created_at.desc(), LLMCall.id.desc())
             .limit(1)
         )
     ).scalar_one_or_none()
