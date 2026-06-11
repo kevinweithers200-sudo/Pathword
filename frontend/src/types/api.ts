@@ -450,8 +450,51 @@ export interface paths {
         /**
          * List trends, newest first
          * @description Cursor-paginated trends, ``(created_at DESC, id DESC)`` (§7.1.1).
+         *
+         *     Each item carries a ``velocitySeries`` (one bounded query per trend, so the
+         *     per-page count is capped by ``limit`` — fine at MVP trend volumes).
          */
         get: operations["list_trends_api_v1_trends_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trends/{trend_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trend detail + evidence documents
+         * @description A single trend with its ``trend_documents`` evidence (§4.5). Unknown → 404.
+         */
+        get: operations["get_trend_api_v1_trends__trend_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List topics with document counts
+         * @description All topics, alphabetical, each with its tagged-document count (§7.6).
+         */
+        get: operations["list_topics_api_v1_topics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1851,6 +1894,109 @@ export interface components {
             /** Documentcount */
             documentCount: number;
         };
+        /**
+         * TopicResponse
+         * @description One ``topics`` row for ``GET /api/v1/topics`` (feed/filter options, §7.6).
+         */
+        TopicResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Description */
+            description: string;
+            /** Documentcount */
+            documentCount: number;
+        };
+        /**
+         * TrendDetail
+         * @description ``GET /api/v1/trends/{id}`` — a trend + its evidence documents (§4.5).
+         */
+        TrendDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Status */
+            status: string;
+            /** Zscore */
+            zScore: number;
+            /** Doccount */
+            docCount: number;
+            /**
+             * Windowstart
+             * Format: date
+             */
+            windowStart: string;
+            /**
+             * Windowend
+             * Format: date
+             */
+            windowEnd: string;
+            /** Topicid */
+            topicId: string | null;
+            /** Topicname */
+            topicName: string | null;
+            /** Competitorid */
+            competitorId: string | null;
+            /** Competitorname */
+            competitorName: string | null;
+            /**
+             * Firstdetectedat
+             * Format: date-time
+             */
+            firstDetectedAt: string;
+            /**
+             * Lastevaluatedat
+             * Format: date-time
+             */
+            lastEvaluatedAt: string;
+            /** Velocityseries */
+            velocitySeries: number[];
+            /** Evidence */
+            evidence: components["schemas"]["TrendEvidenceItem"][];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /**
+         * TrendEvidenceItem
+         * @description A document linked to a trend via ``trend_documents`` (the evidence drawer, §4.5).
+         */
+        TrendEvidenceItem: {
+            /**
+             * Documentid
+             * Format: uuid
+             */
+            documentId: string;
+            /** Title */
+            title: string;
+            /** Doctype */
+            docType: string;
+            /**
+             * Publishedat
+             * Format: date-time
+             */
+            publishedAt: string;
+            /** Competitorid */
+            competitorId: string | null;
+            /** Competitorname */
+            competitorName: string | null;
+            /** Weight */
+            weight: number;
+        };
         /** TrendResponse */
         TrendResponse: {
             /**
@@ -1892,6 +2038,8 @@ export interface components {
              * Format: date-time
              */
             lastEvaluatedAt: string;
+            /** Velocityseries */
+            velocitySeries: number[];
             /**
              * Createdat
              * Format: date-time
@@ -2567,6 +2715,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trend_api_v1_trends__trend_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trend_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_topics_api_v1_topics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopicResponse"][];
                 };
             };
         };

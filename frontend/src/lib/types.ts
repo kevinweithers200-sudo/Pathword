@@ -27,8 +27,13 @@ export type RecentEventItem = Schemas["RecentEventItem"];
 export type TopTopicStat = Schemas["TopTopicStat"];
 export type WeekActivityStat = Schemas["WeekActivityStat"];
 
+// Topics
+export type TopicResponse = Schemas["TopicResponse"];
+
 // Intelligence
 export type TrendResponse = Schemas["TrendResponse"];
+export type TrendDetail = Schemas["TrendDetail"];
+export type TrendEvidenceItem = Schemas["TrendEvidenceItem"];
 export type InsightResponse = Schemas["InsightResponse"];
 export type AlertResponse = Schemas["AlertResponse"];
 export type BriefingResponse = Schemas["BriefingResponse"];
