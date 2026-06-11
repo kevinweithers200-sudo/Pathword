@@ -58,15 +58,16 @@ The shared ``ingestion_runs`` counter columns are bumped with SQL expressions
 runs in its own short-lived committing session, independent of the document's own
 transaction.
 
-Phase-4 seam (§4.0 trigger matrix, §4.1 persist note)
------------------------------------------------------
-After a document's events persist, the pipeline's design enqueues the follow-up
-jobs ``assess_event_impact(event_id)`` and ``evaluate_alert_rules(event_id=...)``.
-Their consumers are Phase 4 (``intelligence_agent`` / ``alert_agent``), so P2.7
-marks the enqueue points with ``TODO(P4)`` and does not build those agents. The
-ARQ cron defs (``compose_daily_briefing`` / ``detect_trends`` / the sweepers) are
-likewise Phase 4 — ``WorkerSettings.cron_jobs`` is intentionally left for P4 (see
-the class TODO).
+Phase-4 agent jobs (§4.0 trigger matrix, §4.3-4.6)
+--------------------------------------------------
+After a document's events persist, ``_enqueue_event_followups`` enqueues
+``evaluate_alert_rules`` for every event and ``assess_event_impact`` for qualifying
+events (§4.4 confidence/type gate) — driving ``alert_agent`` / ``intelligence_agent``.
+The four agent jobs (``assess_event_impact``, ``evaluate_alert_rules``,
+``detect_trends``, ``compose_daily_briefing``) are registered in ``WorkerSettings``,
+with ``detect_trends`` (hourly) and ``compose_daily_briefing`` (06:00 UTC) on
+``cron_jobs``; ``detect_trends`` alert-evaluates each new trend. The
+``sweep_stalled_work`` / ``prune_orphaned_checkpoints`` crons remain Phase 6.
 
 This module imports the provider **ABC / factory** only (never ``openai``) and no
 model-name literal, keeping the §3.7 lint confined to ``app/llm``; it does not
@@ -78,20 +79,29 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from typing import cast as type_cast
 
+from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func as arq_func
 from sqlalchemy import CursorResult, Text, bindparam, cast, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.exc import IntegrityError
 
+from app.agents.alert_agent import run_alert_evaluation
 from app.agents.ingestion_pipeline import (
     compute_content_hash,
     run_ingestion_for_document,
 )
+from app.agents.intelligence_agent import (
+    QUALIFYING_EVENT_TYPES,
+    QUALIFYING_MIN_CONFIDENCE,
+    run_intelligence,
+)
+from app.agents.summarization_agent import run_briefing
+from app.agents.trend_agent import run_trend_detection
 from app.agents.types import NodeError
 from app.core.config import get_settings
 from app.core.db import dispose_engine, get_sessionmaker, init_engine
@@ -99,6 +109,7 @@ from app.core.logging import configure_logging, get_logger
 from app.ingestion.connectors import CONNECTOR_REGISTRY
 from app.llm import SqlAlchemyLLMCallRecorder, get_provider, reset_provider
 from app.models.document import Document
+from app.models.event import Event
 from app.models.ingestion_run import IngestionRun
 from app.models.source import Source
 
@@ -672,38 +683,41 @@ async def _handle_doc_timeout(
 
 
 async def _enqueue_event_followups(ctx: dict[str, Any], document_id: uuid.UUID) -> None:
-    """Enqueue the Phase-4 per-event follow-up jobs (TODO(P4): wire consumers).
+    """Enqueue the Phase-4 per-event follow-up jobs after a document's events commit.
 
-    Per §4.1's persist note + §4.0's agent-communication trigger matrix, after a
-    document's events commit the pipeline enqueues, for each new event:
-      - ``assess_event_impact(event_id)``      -> intelligence_agent (Phase 4)
-      - ``evaluate_alert_rules(event_id=...)`` -> alert_agent       (Phase 4)
+    Per §4.1's persist note + §4.0's trigger matrix, for each new event:
+      - ``evaluate_alert_rules(event)`` -> ``alert_agent`` for EVERY event (the rules
+        themselves decide whether to fire).
+      - ``assess_event_impact(event_id)`` -> ``intelligence_agent`` ONLY for qualifying
+        events (§4.4: ``event_type`` in :data:`QUALIFYING_EVENT_TYPES` and
+        ``confidence`` >= :data:`QUALIFYING_MIN_CONFIDENCE`).
 
-    Those job CONSUMERS do not exist until Phase 4, so enqueuing here would fill
-    the queue with jobs no worker function handles. P2.7 therefore establishes the
-    seam (the exact job names + payload shape + the event-id query) but leaves the
-    enqueue itself as a TODO so Phase 4 fills it in one place.
-
-    TODO(P4): when intelligence_agent + alert_agent register
-    ``assess_event_impact`` / ``evaluate_alert_rules`` in ``WorkerSettings``,
-    replace this body with::
-
-        from app.models.event import Event
+    Best-effort: a failure to read events or enqueue must not fail the document's unit
+    of work (the events are already durable; the daily sweep re-enqueues missed ones).
+    """
+    redis = ctx.get("redis")
+    if redis is None:  # e.g. a direct/test invocation without an ARQ pool
+        return
+    try:
         async with get_sessionmaker()() as session:
-            event_ids = (
+            rows = (
                 await session.execute(
-                    select(Event.id).where(Event.document_id == document_id)
+                    select(Event.id, Event.event_type, Event.confidence).where(
+                        Event.document_id == document_id
+                    )
                 )
-            ).scalars().all()
-        for event_id in event_ids:
-            await ctx["redis"].enqueue_job("assess_event_impact", str(event_id))
-            await ctx["redis"].enqueue_job(
+            ).all()
+        for event_id, event_type, confidence in rows:
+            await redis.enqueue_job(
                 "evaluate_alert_rules", subject_type="event", subject_id=str(event_id)
             )
-    """
-    # Intentionally a no-op in P2.7 (see TODO(P4) above). The argument is bound so
-    # the seam's signature is the one Phase 4 fills.
-    _ = (ctx, document_id)
+            if (
+                event_type in QUALIFYING_EVENT_TYPES
+                and float(confidence) >= QUALIFYING_MIN_CONFIDENCE
+            ):
+                await redis.enqueue_job("assess_event_impact", str(event_id))
+    except Exception:  # noqa: BLE001 — follow-up enqueue is best-effort
+        logger.warning("worker.enqueue_followups_failed", document_id=str(document_id))
 
 
 # ---------------------------------------------------------------------------
@@ -889,6 +903,79 @@ async def _mark_run_failed(
 
 
 # ---------------------------------------------------------------------------
+# Phase-4 agent jobs (intelligence / alert / trend / briefing).
+# ---------------------------------------------------------------------------
+
+# Daily briefing window: the trailing 24 hours up to the cron tick (§4.3).
+_BRIEFING_WINDOW_HOURS = 24
+
+
+async def assess_event_impact(ctx: dict[str, Any], event_id: str) -> dict[str, Any]:
+    """ARQ job: run ``intelligence_agent`` for one qualifying event (§4.4).
+
+    Idempotent (an existing insight short-circuits to a no-op); the caller's commit
+    makes the insight + citations durable as a unit.
+    """
+    provider = ctx["provider"]
+    async with get_sessionmaker()() as session:
+        result = await run_intelligence(provider, session, event_id=event_id)
+        await session.commit()
+    return result
+
+
+async def evaluate_alert_rules(
+    ctx: dict[str, Any], subject_type: str, subject_id: str
+) -> dict[str, Any]:
+    """ARQ job: run ``alert_agent`` for one event or trend subject (§4.6)."""
+    provider = ctx["provider"]
+    async with get_sessionmaker()() as session:
+        result = await run_alert_evaluation(
+            provider, session, subject_type=subject_type, subject_id=subject_id
+        )
+        await session.commit()
+    return result
+
+
+async def detect_trends(ctx: dict[str, Any]) -> dict[str, Any]:
+    """ARQ cron job (hourly): run ``trend_agent`` and alert-evaluate new trends (§4.5)."""
+    provider = ctx["provider"]
+    async with get_sessionmaker()() as session:
+        result = await run_trend_detection(provider, session)
+        await session.commit()
+    redis = ctx.get("redis")
+    if redis is not None:
+        for trend_id in result.get("stored_trend_ids", []):
+            await redis.enqueue_job(
+                "evaluate_alert_rules", subject_type="trend", subject_id=str(trend_id)
+            )
+    return {
+        "stored": len(result.get("stored_trend_ids", [])),
+        "detections": result.get("detections", 0),
+    }
+
+
+async def compose_daily_briefing(
+    ctx: dict[str, Any], window_start: str | None = None, window_end: str | None = None
+) -> dict[str, Any]:
+    """ARQ cron job (06:00 UTC): compose the persona briefings over the window (§4.3).
+
+    Defaults to the trailing ``_BRIEFING_WINDOW_HOURS`` ending now; an explicit
+    ``window_start`` / ``window_end`` (ISO-8601) drives on-demand backfill.
+    """
+    provider = ctx["provider"]
+    end = datetime.fromisoformat(window_end) if window_end else datetime.now(UTC)
+    start = (
+        datetime.fromisoformat(window_start)
+        if window_start
+        else end - timedelta(hours=_BRIEFING_WINDOW_HOURS)
+    )
+    async with get_sessionmaker()() as session:
+        result = await run_briefing(provider, session, window_start=start, window_end=end)
+        await session.commit()
+    return result
+
+
+# ---------------------------------------------------------------------------
 # WorkerSettings — the single ARQ entry point.
 # ---------------------------------------------------------------------------
 
@@ -912,13 +999,18 @@ class WorkerSettings:
     functions = [
         run_source_ingestion,
         arq_func(ingest_document, timeout=_INGEST_DOC_HARD_TIMEOUT_SECONDS),
+        # Phase-4 agent jobs (auto-triggered by ingestion + the admin trigger + cron).
+        assess_event_impact,
+        evaluate_alert_rules,
+        detect_trends,
+        compose_daily_briefing,
     ]
-    # TODO(P4): cron_jobs = [cron(compose_daily_briefing, hour=6, minute=0),
-    #                        cron(detect_trends, minute=15),
-    #                        cron(sweep_stalled_work, hour=5, minute=0),
-    #                        cron(prune_orphaned_checkpoints, weekday=6, hour=4)]
-    #           and add assess_event_impact / evaluate_alert_rules to `functions`
-    #           once intelligence_agent + alert_agent land.
+    # §4.3/§4.5 cron: trends hourly (minute 15), briefings daily at 06:00 UTC. The
+    # sweep_stalled_work / prune_orphaned_checkpoints crons are Phase-6.
+    cron_jobs = [
+        cron(detect_trends, minute=15),
+        cron(compose_daily_briefing, hour=6, minute=0),
+    ]
 
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url or "redis://localhost:6379")
     on_startup = on_startup
