@@ -24,6 +24,11 @@ class IngestionRunTriggerRequest(ApiModel):
     RSS/web/API connectors register under the same endpoint). ``limit`` caps the
     number of new documents fanned out; ``since`` overrides the incremental
     watermark. Both are optional.
+
+    A ``since`` in the FUTURE is accepted on purpose and is an intentional no-op:
+    it simply selects no documents newer than that watermark (an empty discovery),
+    rather than being rejected as invalid — callers may legitimately pass a forward
+    watermark to dry-run the trigger without fanning anything out.
     """
 
     connector: Literal["mock"] = "mock"

@@ -35,6 +35,9 @@ RUN_NOT_FOUND = "RUN_NOT_FOUND"
 DUPLICATE_RESOURCE = "DUPLICATE_RESOURCE"
 METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
 HTTP_ERROR = "HTTP_ERROR"
+# A transient dependency (the ARQ/Redis job queue) was unavailable while
+# enqueueing background work; mapped to 503 so the client retries (§7.8.1).
+ENQUEUE_FAILED = "ENQUEUE_FAILED"
 INTERNAL_ERROR = "INTERNAL_ERROR"
 
 

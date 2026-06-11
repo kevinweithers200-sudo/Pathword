@@ -33,11 +33,12 @@ import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_arq_pool
 from app.core.db import get_db_session
+from app.core.pagination import encode_cursor
 from app.core.security import create_access_token, hash_password
 from app.main import create_app
 from app.models.ingestion_run import IngestionRun
@@ -66,6 +67,18 @@ class _StubArqPool:
     def run_source_ingestion_calls(self) -> list[tuple[object, ...]]:
         """The positional args of every ``run_source_ingestion`` enqueue."""
         return [args for fn, args, _ in self.enqueued if fn == "run_source_ingestion"]
+
+
+class _FailingArqPool:
+    """An ARQ pool whose ``enqueue_job`` always raises (simulates a redis blip).
+
+    Used to exercise the C1 enqueue-failure compensation path: the endpoint has
+    already committed the ``running`` row before it enqueues, so a raise here must
+    leave the run ``failed`` (guard released) and surface 503, not a wedged row.
+    """
+
+    async def enqueue_job(self, function: str, *args: object, **kwargs: object) -> object:
+        raise ConnectionError("redis unavailable")
 
 
 # ---------------------------------------------------------------------------
@@ -442,3 +455,149 @@ async def test_get_single_run_detail(
     )
     assert missing.status_code == 404, missing.text
     assert missing.json()["error"]["code"] == "RUN_NOT_FOUND"
+
+
+# ---------------------------------------------------------------------------
+# C1: enqueue-failure compensation — failed enqueue must not wedge the guard.
+# ---------------------------------------------------------------------------
+
+
+async def test_enqueue_failure_marks_run_failed_releases_guard_and_503(
+    db_session: AsyncSession,
+    seed: dict[str, object],
+) -> None:
+    """If enqueue_job raises AFTER the running row is committed (C1):
+
+    - the response is 503 ENQUEUE_FAILED (envelope) so the client retries cleanly,
+    - the just-created run is stamped ``failed`` with an enqueue error_detail (NOT
+      left ``running``), so the partial-unique active-run guard is released,
+    - a SUBSEQUENT POST is therefore NOT 409 — it succeeds (here with a working
+      pool) → 202, proving the guard was not wedged.
+
+    Builds its own app so the ARQ override can be flipped from a failing pool to a
+    working stub between the two POSTs (both share the test's transactional session).
+    """
+    app = create_app()
+    working_pool = _StubArqPool()
+    # A mutable holder so the override returns whichever pool is active right now.
+    pool_box: dict[str, object] = {"pool": _FailingArqPool()}
+
+    async def _override_get_db_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    async def _override_get_arq_pool() -> object:
+        return pool_box["pool"]
+
+    app.dependency_overrides[get_db_session] = _override_get_db_session
+    app.dependency_overrides[get_arq_pool] = _override_get_arq_pool
+    try:
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # First POST: enqueue fails → 503 ENQUEUE_FAILED.
+            first = await client.post(
+                "/api/v1/admin/ingestion/runs",
+                json={"connector": "mock"},
+                headers=_auth(str(seed["admin_token"])),
+            )
+            assert first.status_code == 503, first.text
+            assert first.json()["error"]["code"] == "ENQUEUE_FAILED"
+
+            # The run row exists and was compensated to 'failed' (not left 'running').
+            failed_run = await db_session.scalar(
+                select(IngestionRun)
+                .where(IngestionRun.source_id == seed["source"].id)  # type: ignore[attr-defined]
+                .order_by(IngestionRun.created_at.desc())
+            )
+            assert failed_run is not None
+            assert failed_run.status == "failed"
+            assert failed_run.error_detail is not None
+            assert "failed to enqueue ingestion job" in failed_run.error_detail
+
+            # No 'running' row remains for the source → the active-run guard is released.
+            still_running = await db_session.scalar(
+                select(IngestionRun).where(
+                    IngestionRun.source_id == seed["source"].id,  # type: ignore[attr-defined]
+                    IngestionRun.status == "running",
+                )
+            )
+            assert still_running is None
+
+            # Flip to a working pool; the SUBSEQUENT POST must NOT be 409 (guard freed).
+            pool_box["pool"] = working_pool
+            second = await client.post(
+                "/api/v1/admin/ingestion/runs",
+                json={"connector": "mock"},
+                headers=_auth(str(seed["admin_token"])),
+            )
+            assert second.status_code == 202, second.text
+            assert second.json()["id"] != str(failed_run.id)
+            assert len(working_pool.run_source_ingestion_calls()) == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# I1: cursor decode hardening — validly-signed-but-wrong-shape cursor → 400.
+# ---------------------------------------------------------------------------
+
+
+async def test_wrong_arity_cursor_returns_400_invalid_cursor(
+    client: httpx.AsyncClient,
+    seed: dict[str, object],
+) -> None:
+    """A validly-SIGNED cursor with the wrong arity → 400 INVALID_CURSOR (not 500).
+
+    Minted with the helper's own ``encode_cursor`` so the HMAC verifies (same
+    JWT_SECRET) — only the payload SHAPE is wrong, which is exactly the cross-
+    endpoint replay case I1 guards against. The structural parse now lives behind
+    the INVALID_CURSOR guard in the pagination helper, so this is a clean 400.
+    """
+    # Three parts (a keyset from some other endpoint), and zero parts — both invalid.
+    for bad_payload in ([], ["2026-06-09T09:00:00+00:00", str(uuid.uuid4()), "extra"]):
+        cursor = encode_cursor(bad_payload)
+        resp = await client.get(
+            "/api/v1/admin/ingestion/runs",
+            params={"cursor": cursor},
+            headers=_auth(str(seed["admin_token"])),
+        )
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["error"]["code"] == "INVALID_CURSOR"
+
+
+async def test_wrong_type_cursor_returns_400_invalid_cursor(
+    client: httpx.AsyncClient,
+    seed: dict[str, object],
+) -> None:
+    """A validly-signed 2-part cursor with a non-ISO / non-UUID part → 400, not 500."""
+    for bad_payload in (
+        ["not-a-timestamp", str(uuid.uuid4())],  # part 0 not ISO-8601
+        ["2026-06-09T09:00:00+00:00", "not-a-uuid"],  # part 1 not a uuid
+    ):
+        cursor = encode_cursor(bad_payload)
+        resp = await client.get(
+            "/api/v1/admin/ingestion/runs",
+            params={"cursor": cursor},
+            headers=_auth(str(seed["admin_token"])),
+        )
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["error"]["code"] == "INVALID_CURSOR"
+
+
+# ---------------------------------------------------------------------------
+# M1: clamp_limit owns the page-size bounds — an out-of-range limit is clamped,
+# not a 422 (the numeric Query bound was removed in favour of the helper).
+# ---------------------------------------------------------------------------
+
+
+async def test_out_of_range_limit_is_clamped_not_422(
+    client: httpx.AsyncClient,
+    seed: dict[str, object],
+) -> None:
+    """A huge ``limit`` (>MAX_LIMIT) is clamped by clamp_limit → 200, never 422."""
+    resp = await client.get(
+        "/api/v1/admin/ingestion/runs",
+        params={"limit": 100000},
+        headers=_auth(str(seed["admin_token"])),
+    )
+    assert resp.status_code == 200, resp.text
+    assert "items" in resp.json()

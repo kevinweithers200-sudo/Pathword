@@ -30,15 +30,21 @@ unauthenticated gets 401, both via the §7.1.2 envelope.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import ArqPool, DbSession, require_roles
-from app.core.errors import DUPLICATE_RESOURCE, RUN_NOT_FOUND, ApiError
-from app.core.pagination import CursorPage, clamp_limit, decode_cursor, encode_cursor
+from app.core.errors import (
+    DUPLICATE_RESOURCE,
+    ENQUEUE_FAILED,
+    INTERNAL_ERROR,
+    RUN_NOT_FOUND,
+    ApiError,
+)
+from app.core.pagination import CursorPage, clamp_limit, decode_keyset, encode_cursor
 from app.models.ingestion_run import IngestionRun
 from app.models.llm_call import LLMCall
 from app.models.source import Source
@@ -61,45 +67,77 @@ RequireAdmin = Depends(require_roles("admin"))
 async def _mock_source(session: DbSession) -> Source:
     """Resolve the seeded Mock Fixture Feed source (``source_key='mock'``).
 
-    Raises 500-shaped ``ApiError`` only via the generic handler if absent; the
-    source is migration/seed-guaranteed, so a clear lookup keeps the endpoint
-    self-describing.
+    The source is migration/seed-guaranteed, so its absence is a server-side
+    misconfiguration, not a client error: raise 500 ``INTERNAL_ERROR`` (not the
+    404-coded ``RUN_NOT_FOUND``, which would mislabel a provisioning gap as a
+    missing run). A clear lookup keeps the endpoint self-describing.
     """
     source = await session.scalar(select(Source).where(Source.source_key == _MOCK_SOURCE_KEY))
     if source is None:
         raise ApiError(
-            RUN_NOT_FOUND,
+            INTERNAL_ERROR,
             "The mock ingestion source is not provisioned.",
             status=500,
         )
     return source
 
 
-async def _cost_usd_for_trace_ids(session: DbSession, trace_ids: list[str]) -> float:
-    """Live ``costUsd`` for a run: ``sum(cost_usd) WHERE trace_id = ANY(trace_ids)``.
+def _parse_trace_ids(trace_ids: list[Any]) -> list[uuid.UUID]:
+    """Parse a run's ``stats.trace_ids`` into uuids, dropping malformed entries.
 
-    §7.8.2: ``costUsd`` is computed live from ``llm_calls`` keyed by the run's
-    ``stats.trace_ids`` (a uuid[]). No prefix matching — ``llm_calls.trace_id`` is
-    a uuid column. Returns ``0.0`` when the run has no trace ids yet (a brand-new
-    run) or no matching calls. The ``Numeric`` sum is coerced to ``float`` for the
-    camelCase JSON.
+    Only well-formed uuids are valid trace ids; a corrupt stats array must not be
+    able to 500 the read, so any non-uuid entry is silently skipped.
     """
-    if not trace_ids:
-        return 0.0
-    # Only well-formed uuids are valid trace ids; ignore any malformed entry so a
-    # corrupt stats array cannot 500 the read.
     parsed: list[uuid.UUID] = []
     for value in trace_ids:
         try:
             parsed.append(uuid.UUID(str(value)))
         except (ValueError, TypeError):
             continue
-    if not parsed:
-        return 0.0
-    total = await session.scalar(
-        select(func.coalesce(func.sum(LLMCall.cost_usd), 0)).where(LLMCall.trace_id.in_(parsed))
-    )
-    return float(total or 0)
+    return parsed
+
+
+async def _costs_for_runs(session: DbSession, runs: list[IngestionRun]) -> dict[uuid.UUID, float]:
+    """Live ``costUsd`` for a *page* of runs in ONE query (avoids the N+1).
+
+    §7.8.2: each run's ``costUsd`` is ``sum(cost_usd) FROM llm_calls WHERE
+    trace_id = ANY(run.stats.trace_ids)``. Computing that per-run means up to
+    ``len(page)`` serial subqueries (an application-level N+1). Instead we:
+
+    1. Collect EVERY trace id across the whole page (deduped) and run a single
+       ``SELECT trace_id, sum(cost_usd) ... WHERE trace_id = ANY(:all) GROUP BY
+       trace_id`` — one round-trip regardless of page size.
+    2. Re-sum per run in Python by intersecting each run's own trace ids with that
+       ``{trace_id: cost}`` map. (A trace id can in principle appear on >1 run, so
+       we sum per run rather than partition — exact ``costUsd`` is preserved.)
+
+    *** Pattern note for P3+ list endpoints: do NOT clone the per-row subquery —
+        batch the keyed aggregate across the page exactly like this. ***
+
+    Returns a ``{run_id: cost_usd}`` map (every run present; ``0.0`` when a run has
+    no trace ids or no matching calls). The ``Numeric`` sum is coerced to ``float``
+    for the camelCase JSON.
+    """
+    per_run_trace_ids: dict[uuid.UUID, list[uuid.UUID]] = {
+        run.id: _parse_trace_ids((run.stats or {}).get("trace_ids", [])) for run in runs
+    }
+    all_trace_ids = {tid for tids in per_run_trace_ids.values() for tid in tids}
+    if not all_trace_ids:
+        return {run.id: 0.0 for run in runs}
+
+    rows = (
+        await session.execute(
+            select(LLMCall.trace_id, func.sum(LLMCall.cost_usd))
+            .where(LLMCall.trace_id.in_(all_trace_ids))
+            .group_by(LLMCall.trace_id)
+        )
+    ).all()
+    cost_by_trace: dict[uuid.UUID, float] = {tid: float(total or 0) for tid, total in rows}
+
+    return {
+        run_id: sum(cost_by_trace.get(tid, 0.0) for tid in tids)
+        for run_id, tids in per_run_trace_ids.items()
+    }
 
 
 def _run_to_response(run: IngestionRun, connector: str, cost_usd: float) -> IngestionRunResponse:
@@ -190,13 +228,33 @@ async def trigger_ingestion_run(
     # Enqueue the worker fan-out, passing the run_id so the worker ADOPTS this row
     # (reconciled run-row boundary). ``since`` is serialized to ISO-8601 for the
     # arq payload; the worker parses it back. ``limit`` passes through (None or int).
-    await arq_pool.enqueue_job(
-        "run_source_ingestion",
-        str(source.id),
-        str(run_id),
-        body.limit,
-        body.since.isoformat() if body.since is not None else None,
-    )
+    #
+    # COMPENSATION (§7.8.1): the running row is already committed (so the 202 can
+    # carry runId and the partial-unique guard is held). If the enqueue fails AFTER
+    # that commit (redis blip / pool down), the row would be durably ``running``
+    # with no worker job — and since there is no P4 sweeper yet, the partial unique
+    # index would 409 EVERY future trigger forever. So on enqueue failure we stamp
+    # this just-created run ``failed`` (preserving the audit trail) and COMMIT that,
+    # which releases the active-run guard so the next POST can cleanly retry, then
+    # surface 503 ENQUEUE_FAILED for the client to retry.
+    try:
+        await arq_pool.enqueue_job(
+            "run_source_ingestion",
+            str(source.id),
+            str(run_id),
+            body.limit,
+            body.since.isoformat() if body.since is not None else None,
+        )
+    except Exception as exc:
+        run.status = "failed"
+        run.finished_at = func.now()
+        run.error_detail = f"failed to enqueue ingestion job: {exc}"[:2000]
+        await session.commit()
+        raise ApiError(
+            ENQUEUE_FAILED,
+            "Could not enqueue the ingestion job; please retry.",
+            status=503,
+        ) from exc
 
     response.headers["Location"] = f"/api/v1/admin/ingestion/runs/{run_id}"
     return IngestionRunAcceptedResponse(
@@ -217,7 +275,10 @@ async def trigger_ingestion_run(
 async def list_ingestion_runs(
     session: DbSession,
     cursor: str | None = Query(default=None),
-    limit: int | None = Query(default=None, ge=1, le=100),
+    # No numeric bounds here: ``clamp_limit`` (the pagination helper) is the single
+    # source of truth for page-size bounds [1, MAX_LIMIT], so an out-of-range limit
+    # is clamped, not rejected with a 422 (§7.1). Don't duplicate ``le=MAX_LIMIT``.
+    limit: int | None = Query(default=None),
     _admin: User = RequireAdmin,
 ) -> CursorPage[IngestionRunResponse]:
     """Cursor-paginated ingestion-run history, newest first (§7.8.2, §7.1.1).
@@ -225,7 +286,8 @@ async def list_ingestion_runs(
     Sorted ``(started_at DESC, id DESC)``; the keyset cursor is
     ``[started_at_iso, id_str]``. Each item carries the run columns + the verbatim
     ``stats`` subset + a live-computed ``costUsd`` (from ``llm_calls`` by the run's
-    ``stats.trace_ids``).
+    ``stats.trace_ids``, batched across the page in one query — see
+    :func:`_costs_for_runs`).
     """
     page_size = clamp_limit(limit)
 
@@ -236,10 +298,10 @@ async def list_ingestion_runs(
         .limit(page_size + 1)  # fetch one extra to detect hasMore
     )
     if cursor is not None:
-        keyset = decode_cursor(cursor)
-        # Keyset is [started_at_iso, id_str]; resume strictly after it.
-        last_started = datetime.fromisoformat(keyset[0])
-        last_id = uuid.UUID(keyset[1])
+        # decode_keyset validates the (timestamp, uuid) shape behind INVALID_CURSOR,
+        # so a tampered/wrong-shape cursor is a clean 400 — never a 500 here.
+        last_started, last_id = decode_keyset(cursor)
+        # Resume strictly after the keyset (DESC ordering).
         stmt = stmt.where(
             (IngestionRun.started_at < last_started)
             | ((IngestionRun.started_at == last_started) & (IngestionRun.id < last_id))
@@ -249,11 +311,9 @@ async def list_ingestion_runs(
     has_more = len(rows) > page_size
     rows = rows[:page_size]
 
-    items: list[IngestionRunResponse] = []
-    for run, source_key in rows:
-        trace_ids = (run.stats or {}).get("trace_ids", [])
-        cost = await _cost_usd_for_trace_ids(session, trace_ids)
-        items.append(_run_to_response(run, source_key, cost))
+    page_runs = [run for run, _ in rows]
+    costs = await _costs_for_runs(session, page_runs)
+    items = [_run_to_response(run, source_key, costs[run.id]) for run, source_key in rows]
 
     next_cursor: str | None = None
     if has_more and items:
@@ -295,9 +355,8 @@ async def get_ingestion_run(
             details={"runId": str(run_id)},
         )
     run, source_key = row
-    trace_ids = (run.stats or {}).get("trace_ids", [])
-    cost = await _cost_usd_for_trace_ids(session, trace_ids)
-    return _run_to_response(run, source_key, cost)
+    costs = await _costs_for_runs(session, [run])
+    return _run_to_response(run, source_key, costs[run.id])
 
 
 __all__: list[str] = ["router"]

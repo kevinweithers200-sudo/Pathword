@@ -16,6 +16,13 @@ cursor-paginated endpoint returns (§7.1.1). ``nextCursor`` is ``null`` and
 
 The keyset-query helper here is generic over a 2-column ``(sort_col, id_col)``
 keyset sorted DESC, which is the shape every MVP list endpoint uses (§7.1).
+
+Caveat for P3+ reuse: keyset pagination requires a **NON-NULL** sort column.
+Here the sort column is ``ingestion_runs.started_at`` (NOT NULL, server-default
+``now()``), so the ``(started_at, id)`` ordering is total and the resume
+predicate is well-defined. A nullable sort column would make ``NULL`` rows sort
+ambiguously and break the strict "resume after this keyset" comparison — any
+P3+ list endpoint that clones this must sort on a non-null column (or coalesce).
 """
 
 from __future__ import annotations
@@ -25,6 +32,8 @@ import binascii
 import hashlib
 import hmac
 import json
+import uuid
+from datetime import datetime
 from typing import Any
 
 from pydantic import Field
@@ -90,6 +99,44 @@ def decode_cursor(cursor: str) -> list[Any]:
     if not isinstance(keyset, list):
         raise ApiError(INVALID_CURSOR, "The cursor is invalid.", status=400)
     return keyset
+
+
+def decode_keyset(cursor: str) -> tuple[datetime, uuid.UUID]:
+    """Decode + **structurally validate** a ``(timestamp, uuid)`` keyset cursor.
+
+    This is the common keyset shape for every MVP list endpoint: a list sorted
+    ``(sort_col DESC, id DESC)`` whose cursor payload is ``[sort_col_iso, id_str]``.
+    It first verifies the signature/encoding via :func:`decode_cursor`, then parses
+    the two parts (``datetime.fromisoformat`` + ``uuid.UUID``) **here**, behind the
+    same ``INVALID_CURSOR`` guard — so a validly-signed-but-wrong-shape cursor
+    (wrong arity, non-ISO timestamp, non-UUID id) raises a clean 400 instead of
+    surfacing an ``IndexError``/``ValueError`` as a 500 in the caller.
+
+    Why this lives in the helper (§7.1.1, P3+ reuse): all list endpoints share one
+    ``JWT_SECRET``, so a cursor minted by ``/runs`` is *validly signed* when replayed
+    against ``/documents`` or ``/events`` — only its shape differs. Keeping the
+    structural parse here means the whole "malformed/tampered cursor → 400" contract
+    is enforced in one place; routers call this and never touch raw keyset parts.
+
+    Args:
+        cursor: The opaque signed cursor token.
+
+    Returns:
+        The validated ``(timestamp, id)`` pair to use in the keyset resume predicate.
+
+    Raises:
+        ApiError: 400 ``INVALID_CURSOR`` if the token is malformed, its HMAC does
+            not verify, or its payload is not exactly ``[iso_datetime, uuid]``.
+    """
+    keyset = decode_cursor(cursor)
+    try:
+        if len(keyset) != 2:
+            raise ValueError("keyset must have exactly two parts")
+        last_sort = datetime.fromisoformat(keyset[0])
+        last_id = uuid.UUID(keyset[1])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ApiError(INVALID_CURSOR, "The cursor is invalid.", status=400) from exc
+    return last_sort, last_id
 
 
 def clamp_limit(limit: int | None) -> int:
