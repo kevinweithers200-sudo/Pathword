@@ -17,9 +17,13 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api.v1.routers import admin as admin_router
+from app.api.v1.routers import alerts as alerts_router
 from app.api.v1.routers import auth as auth_router
+from app.api.v1.routers import briefings as briefings_router
 from app.api.v1.routers import chat as chat_router
+from app.api.v1.routers import insights as insights_router
 from app.api.v1.routers import search as search_router
+from app.api.v1.routers import trends as trends_router
 from app.api.v1.routers import users as users_router
 from app.core.config import Settings, get_settings
 
@@ -31,6 +35,10 @@ router.include_router(users_router.router, prefix="/users", tags=["users"])
 router.include_router(admin_router.router, prefix="/admin", tags=["admin"])
 router.include_router(search_router.router, prefix="/search", tags=["search"])
 router.include_router(chat_router.router, prefix="/chat", tags=["chat"])
+router.include_router(trends_router.router, prefix="/trends", tags=["trends"])
+router.include_router(insights_router.router, prefix="/insights", tags=["insights"])
+router.include_router(alerts_router.router, prefix="/alerts", tags=["alerts"])
+router.include_router(briefings_router.router, prefix="/briefings", tags=["briefings"])
 
 
 async def _check_db_and_migrations(database_url: str) -> tuple[str, str | None, str]:
