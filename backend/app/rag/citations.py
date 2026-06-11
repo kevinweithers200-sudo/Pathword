@@ -264,8 +264,9 @@ async def resolve_citations(
         doc: Document | None = row.document  # type: ignore[attr-defined]
         chunk: DocumentChunk | None = row.chunk  # type: ignore[attr-defined]
         if doc is None:
-            # document_id FK is NOT NULL ON DELETE CASCADE — if we got here it was
-            # deleted underneath us; skip the orphaned row gracefully.
+            # document_id is NOT NULL with ON DELETE CASCADE, so a deleted document
+            # also removes its citation rows — this guard is a belt-and-suspenders
+            # defense against a read racing the cascade; normally unreachable.
             continue
         resolved.append(
             ResolvedCitation(
@@ -287,5 +288,4 @@ __all__ = [
     "extract_and_renumber",
     "persist_citations",
     "resolve_citations",
-    "_QUOTE_SNIPPET_LENGTH",
 ]
