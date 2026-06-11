@@ -14,8 +14,12 @@ Behavior
 - ``embed`` returns deterministic pseudo-embeddings: a 1536-float vector seeded
   from ``sha256(text)`` and L2-normalized — stable across runs and processes,
   with no API call and no cost. Stdlib only (``hashlib`` + ``random``); no numpy.
-- A scripted-failure hook (``fail_on={(agent, node), ...}``) makes the matching
-  call raise, for testing error paths (P2.6 needs this).
+- A scripted-failure hook makes a matching call raise, for testing error paths
+  (P2.6 needs this): ``fail_on={(agent, node), ...}`` raises the default per-method
+  type, while ``fail_with={(agent, node): ExcType, ...}`` raises an *injected*
+  exception type — so a test can drive P2.6's retry-vs-fail-fast branches by
+  injecting :class:`LLMRetryableError` / :class:`LLMTerminalError` /
+  :class:`StructuredOutputError` for a given node.
 - Every call records one :class:`LLMCallRecord` through the injected recorder
   (a :class:`NullLLMCallRecorder` by default; pass an
   :class:`InMemoryLLMCallRecorder` to assert on recorded rows). Token counts are
@@ -83,10 +87,17 @@ class FakeLLMProvider(LLMProvider):
         Where call records go (default: :class:`NullLLMCallRecorder`). Pass an
         :class:`InMemoryLLMCallRecorder` to inspect recorded rows.
     fail_on:
-        ``(agent, node)`` pairs whose calls raise. ``complete``/``embed`` raise
-        ``RuntimeError``; ``complete_structured`` raises
-        :class:`StructuredOutputError` (so error-path tests see the documented
-        structured-output failure type).
+        ``(agent, node)`` pairs whose calls raise the *default* per-method type:
+        ``complete``/``embed`` raise ``RuntimeError``; ``complete_structured``
+        raises :class:`StructuredOutputError` (so error-path tests see the
+        documented structured-output failure type).
+    fail_with:
+        ``{(agent, node): ExceptionType}`` — raise an *injected* exception type
+        for that node (takes precedence over ``fail_on``). The type is
+        instantiated with a descriptive message and raised by whichever method is
+        called. Use this to exercise P2.6's retry/fail-fast dispatch by injecting
+        :class:`LLMRetryableError` / :class:`LLMTerminalError` /
+        :class:`StructuredOutputError`.
     completions / structured:
         Optional in-memory overrides for the fixture maps (keyed by
         ``'<agent>::<node>'``), letting a test inject responses without touching
@@ -98,11 +109,13 @@ class FakeLLMProvider(LLMProvider):
         *,
         recorder: LLMCallRecorder | None = None,
         fail_on: Iterable[tuple[str, str]] | None = None,
+        fail_with: dict[tuple[str, str], type[Exception]] | None = None,
         completions: dict[str, str] | None = None,
         structured: dict[str, dict[str, object]] | None = None,
     ) -> None:
         self._recorder: LLMCallRecorder = recorder or NullLLMCallRecorder()
         self._fail_on: set[tuple[str, str]] = set(fail_on or set())
+        self._fail_with: dict[tuple[str, str], type[Exception]] = dict(fail_with or {})
         self._completions: dict[str, object] = (
             dict(completions) if completions is not None else _load_fixture(_COMPLETIONS_FILE)
         )
@@ -114,6 +127,20 @@ class FakeLLMProvider(LLMProvider):
 
     def _should_fail(self, ctx: LLMCallContext) -> bool:
         return (ctx.agent, ctx.node) in self._fail_on
+
+    def _raise_injected(self, ctx: LLMCallContext, method: str) -> None:
+        """Raise the ``fail_with`` exception type for this node, if any.
+
+        Lets a test drive P2.6's retry-vs-fail-fast dispatch by injecting the
+        exact provider error type (retryable / terminal / structured) for a
+        given ``(agent, node)`` regardless of which method is called.
+        """
+        exc_type = self._fail_with.get((ctx.agent, ctx.node))
+        if exc_type is not None:
+            raise exc_type(
+                f"FakeLLMProvider injected {exc_type.__name__} on {method} for "
+                f"agent={ctx.agent} node={ctx.node}"
+            )
 
     async def _record(
         self,
@@ -150,8 +177,9 @@ class FakeLLMProvider(LLMProvider):
         system: str,
         prompt: str,
         ctx: LLMCallContext,
-        **opts: object,
+        max_tokens: int | None = None,
     ) -> str:
+        self._raise_injected(ctx, "complete")
         if self._should_fail(ctx):
             raise RuntimeError(
                 f"FakeLLMProvider scripted failure for agent={ctx.agent} node={ctx.node}"
@@ -180,8 +208,9 @@ class FakeLLMProvider(LLMProvider):
         prompt: str,
         schema: type[BaseModelT],
         ctx: LLMCallContext,
-        **opts: object,
+        max_tokens: int | None = None,
     ) -> BaseModelT:
+        self._raise_injected(ctx, "complete_structured")
         if self._should_fail(ctx):
             raise StructuredOutputError(
                 f"FakeLLMProvider scripted structured-output failure for "
@@ -217,6 +246,7 @@ class FakeLLMProvider(LLMProvider):
         ctx: LLMCallContext,
         role: ModelRole = ModelRole.EMBEDDING,
     ) -> list[list[float]]:
+        self._raise_injected(ctx, "embed")
         if self._should_fail(ctx):
             raise RuntimeError(
                 f"FakeLLMProvider scripted embed failure for agent={ctx.agent} node={ctx.node}"

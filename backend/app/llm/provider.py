@@ -20,8 +20,13 @@ Components
   the ORM model).
 - :class:`LLMProvider` — the abstract interface: ``complete``,
   ``complete_structured`` (returns a validated pydantic instance), ``embed``.
+- :class:`LLMProviderError` — the base class for provider-layer failures, with a
+  retryable/terminal split that P2.6's retry-with-backoff dispatches on:
+  :class:`LLMRetryableError` (transient — retry), :class:`LLMTerminalError`
+  (permanent — fail fast).
 - :class:`StructuredOutputError` — raised when strict structured output cannot
-  be produced (refusal / parse failure), per the §3.7 contract.
+  be produced (refusal / parse failure / truncation), per the §3.7 contract;
+  terminal (a retry would not help without changing the request).
 
 Model names never appear here; providers resolve them via
 :func:`app.llm.models.resolve_model`.
@@ -122,6 +127,26 @@ class InMemoryLLMCallRecorder(LLMCallRecorder):
         self.records.append(record)
 
 
+# A fixed namespace for deriving a deterministic UUID from a non-UUID trace_id
+# (uuid5). Stable so the same string always maps to the same row id across
+# processes; never regenerate it.
+_TRACE_ID_NAMESPACE = uuid.UUID("6f9619ff-8b86-d011-b42d-00c04fc964ff")
+
+
+def _coerce_trace_id(trace_id: str) -> uuid.UUID:
+    """Coerce a ``trace_id`` string to a ``UUID``, never dropping telemetry.
+
+    LangGraph run ids are UUIDs, but a caller (or a test) may pass any string.
+    A non-UUID value is mapped *deterministically* via :func:`uuid.uuid5` under a
+    fixed namespace rather than raising — so an ``llm_calls`` row is always
+    written (§5.3: telemetry writes must never fail a user request).
+    """
+    try:
+        return uuid.UUID(trace_id)
+    except ValueError:
+        return uuid.uuid5(_TRACE_ID_NAMESPACE, trace_id)
+
+
 class SqlAlchemyLLMCallRecorder(LLMCallRecorder):
     """Production recorder: INSERTs one ``llm_calls`` row per call.
 
@@ -153,7 +178,7 @@ class SqlAlchemyLLMCallRecorder(LLMCallRecorder):
         from app.models.llm_call import LLMCall
 
         return LLMCall(
-            trace_id=uuid.UUID(record.trace_id),
+            trace_id=_coerce_trace_id(record.trace_id),
             agent=record.agent,
             node=record.node,
             model=record.model,
@@ -182,16 +207,59 @@ class SqlAlchemyLLMCallRecorder(LLMCallRecorder):
 
 
 class LLMProviderError(Exception):
-    """Base class for provider-layer failures."""
+    """Base class for provider-layer failures.
+
+    Subclasses split provider failures into the two buckets P2.6's
+    retry-with-backoff dispatches on (see :class:`LLMProvider` for the contract):
+
+    - :class:`LLMRetryableError` — a transient fault (rate limit, timeout,
+      connection reset, 5xx); the same request may succeed if retried.
+    - :class:`LLMTerminalError` — a permanent fault (auth, permission, unknown
+      model, malformed request, 4xx); retrying the same request will not help.
+
+    :class:`StructuredOutputError` is a separate terminal failure for the
+    structured-output contract specifically (refusal / parse / truncation).
+    """
+
+
+class LLMRetryableError(LLMProviderError):
+    """A transient provider failure that may succeed on retry (§3.7).
+
+    Maps OpenAI's rate-limit (429), timeout, connection, and server-side (5xx)
+    errors. P2.6's ``graph_utils`` catches this to retry with backoff; the
+    wrapped error preserves the original SDK message and (where available) the
+    HTTP status on :attr:`status_code`.
+    """
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class LLMTerminalError(LLMProviderError):
+    """A permanent provider failure that retrying will not fix (§3.7).
+
+    Maps OpenAI's authentication, permission, not-found (model_not_found),
+    bad-request, and other non-retryable 4xx errors — plus a structurally empty
+    completion (``finish_reason=length`` with no content). P2.6's ``graph_utils``
+    catches this to fail fast; the wrapped error preserves the original SDK
+    message and (where available) the HTTP status on :attr:`status_code`.
+    """
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class StructuredOutputError(LLMProviderError):
     """Raised when strict structured output cannot be produced.
 
-    Covers a model refusal or a parse/validation failure. The §3.7 contract for
-    ``complete_structured`` is "returns an instance of ``schema``, or raises
-    ``StructuredOutputError``" — any future provider must honor this by whatever
-    mechanism it has.
+    Covers a model refusal, a parse/validation failure, or a truncated /
+    content-filtered response. The §3.7 contract for ``complete_structured`` is
+    "returns an instance of ``schema``, or raises ``StructuredOutputError``" —
+    any future provider must honor this by whatever mechanism it has. Treated as
+    **terminal** by P2.6: a bare retry would not help without changing the
+    request (e.g. raising ``max_tokens``).
     """
 
 
@@ -207,6 +275,23 @@ class LLMProvider(ABC):
     exactly one ``llm_calls`` row via the injected :class:`LLMCallRecorder`
     (model resolved from the role, token counts from the API response, cost from
     the price table, latency measured with a monotonic clock).
+
+    Error contract (the seam P2.6's ``graph_utils`` retry-with-backoff depends
+    on — see §3.7). Provider-specific SDK exceptions never escape this layer; a
+    provider translates every failure into one of:
+
+    - :class:`LLMRetryableError` — transient (rate limit / timeout / connection /
+      5xx). P2.6 **retries** with backoff.
+    - :class:`LLMTerminalError` — permanent (auth / permission / unknown model /
+      bad request / other 4xx, or a structurally empty completion). P2.6 **fails
+      fast**.
+    - :class:`StructuredOutputError` — the structured-output contract failed
+      (refusal / parse / truncation). P2.6 **fails fast** (a bare retry would not
+      help without changing the request).
+
+    Keeping this taxonomy here — and confining each provider's SDK import to its
+    own module — lets the graph dispatch on retry-vs-fail-fast without importing
+    any vendor SDK.
     """
 
     @abstractmethod
@@ -217,9 +302,15 @@ class LLMProvider(ABC):
         system: str,
         prompt: str,
         ctx: LLMCallContext,
-        **opts: object,
+        max_tokens: int | None = None,
     ) -> str:
-        """Return a free-text completion for ``prompt`` under ``system``."""
+        """Return a free-text completion for ``prompt`` under ``system``.
+
+        ``max_tokens`` caps the response length (mapped to the provider's
+        equivalent — e.g. ``max_completion_tokens`` for OpenAI reasoning models).
+        May raise :class:`LLMRetryableError` / :class:`LLMTerminalError` per the
+        class error contract.
+        """
         raise NotImplementedError
 
     @abstractmethod
@@ -231,11 +322,14 @@ class LLMProvider(ABC):
         prompt: str,
         schema: type[BaseModelT],
         ctx: LLMCallContext,
-        **opts: object,
+        max_tokens: int | None = None,
     ) -> BaseModelT:
         """Return a validated instance of ``schema`` (strict structured output).
 
-        Raises :class:`StructuredOutputError` on refusal or parse failure.
+        Raises :class:`StructuredOutputError` on refusal, parse failure, or a
+        truncated / content-filtered response. May also raise
+        :class:`LLMRetryableError` / :class:`LLMTerminalError` per the class
+        error contract.
         """
         raise NotImplementedError
 
@@ -264,6 +358,8 @@ __all__ = [
     "InMemoryLLMCallRecorder",
     "SqlAlchemyLLMCallRecorder",
     "LLMProviderError",
+    "LLMRetryableError",
+    "LLMTerminalError",
     "StructuredOutputError",
     "LLMProvider",
 ]

@@ -30,6 +30,8 @@ from app.llm.provider import (
     LLMCallRecorder,
     LLMProvider,
     LLMProviderError,
+    LLMRetryableError,
+    LLMTerminalError,
     NullLLMCallRecorder,
     SqlAlchemyLLMCallRecorder,
     StructuredOutputError,
@@ -85,6 +87,8 @@ __all__ = [
     "InMemoryLLMCallRecorder",
     "SqlAlchemyLLMCallRecorder",
     "LLMProviderError",
+    "LLMRetryableError",
+    "LLMTerminalError",
     "StructuredOutputError",
     # registry
     "ModelRole",

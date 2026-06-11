@@ -15,6 +15,8 @@ from app.llm.provider import (
     InMemoryLLMCallRecorder,
     LLMCallContext,
     LLMProvider,
+    LLMRetryableError,
+    LLMTerminalError,
     StructuredOutputError,
 )
 from tests.fakes.fake_provider import FakeLLMProvider, FixtureNotFoundError
@@ -132,6 +134,69 @@ async def test_fail_on_structured_raises_structured_output_error() -> None:
             schema=ExtractMetadata,
             ctx=_ctx("ingestion_pipeline", "extract_metadata"),
         )
+
+
+async def test_fail_with_injects_retryable_error_on_complete() -> None:
+    """fail_with raises the injected type so P2.6 can drive the retry branch."""
+    fake = FakeLLMProvider(
+        fail_with={("research_agent", "generate"): LLMRetryableError}
+    )
+    with pytest.raises(LLMRetryableError):
+        await fake.complete(
+            role=ModelRole.SYNTHESIS,
+            system="s",
+            prompt="p",
+            ctx=_ctx("research_agent", "generate"),
+        )
+
+
+async def test_fail_with_injects_terminal_error_on_structured() -> None:
+    """fail_with raises the injected type on complete_structured too."""
+    fake = FakeLLMProvider(
+        fail_with={("ingestion_pipeline", "extract_metadata"): LLMTerminalError}
+    )
+    with pytest.raises(LLMTerminalError):
+        await fake.complete_structured(
+            role=ModelRole.EXTRACTION,
+            system="s",
+            prompt="p",
+            schema=ExtractMetadata,
+            ctx=_ctx("ingestion_pipeline", "extract_metadata"),
+        )
+
+
+async def test_fail_with_injects_structured_output_error() -> None:
+    fake = FakeLLMProvider(
+        fail_with={("ingestion_pipeline", "extract_metadata"): StructuredOutputError}
+    )
+    with pytest.raises(StructuredOutputError):
+        await fake.complete_structured(
+            role=ModelRole.EXTRACTION,
+            system="s",
+            prompt="p",
+            schema=ExtractMetadata,
+            ctx=_ctx("ingestion_pipeline", "extract_metadata"),
+        )
+
+
+async def test_fail_with_injects_on_embed() -> None:
+    fake = FakeLLMProvider(fail_with={("ingestion_pipeline", "embed"): LLMRetryableError})
+    with pytest.raises(LLMRetryableError):
+        await fake.embed(texts=["x"], ctx=_ctx("ingestion_pipeline", "embed"))
+
+
+async def test_fail_with_only_affects_matching_node() -> None:
+    """A node not in fail_with behaves normally (happy path still works)."""
+    fake = FakeLLMProvider(
+        fail_with={("research_agent", "other_node"): LLMTerminalError}
+    )
+    out = await fake.complete(
+        role=ModelRole.SYNTHESIS,
+        system="s",
+        prompt="p",
+        ctx=_ctx("research_agent", "generate"),
+    )
+    assert "Acme Corp" in out
 
 
 async def test_missing_fixture_raises_clear_error() -> None:

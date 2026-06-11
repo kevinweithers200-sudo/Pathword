@@ -77,6 +77,37 @@ def test_sqlalchemy_recorder_requires_exactly_one_target() -> None:
         SqlAlchemyLLMCallRecorder(sessionmaker=object(), session=object())  # type: ignore[arg-type]
 
 
+def test_sqlalchemy_recorder_coerces_non_uuid_trace_id_deterministically() -> None:
+    """A non-UUID trace_id is mapped (uuid5) to a stable UUID, never dropped."""
+    import uuid
+
+    recorder = SqlAlchemyLLMCallRecorder(session=SimpleNamespace())  # type: ignore[arg-type]
+
+    def _rec(trace_id: str) -> LLMCallRecord:
+        return LLMCallRecord(
+            trace_id=trace_id,
+            agent="a",
+            node="n",
+            model="gpt-5",
+            prompt_tokens=1,
+            completion_tokens=1,
+            cost_usd=0.0,
+            latency_ms=1,
+        )
+
+    row1 = recorder._to_orm(_rec("not-a-uuid"))
+    row2 = recorder._to_orm(_rec("not-a-uuid"))
+    # Always produces a real UUID (row is always writable) and is deterministic.
+    assert isinstance(row1.trace_id, uuid.UUID)
+    assert row1.trace_id == row2.trace_id
+    # A different string maps to a different UUID.
+    row3 = recorder._to_orm(_rec("a-different-string"))
+    assert row3.trace_id != row1.trace_id
+    # A valid UUID string is passed through unchanged.
+    valid = recorder._to_orm(_rec(_TRACE))
+    assert str(valid.trace_id) == _TRACE
+
+
 def test_sqlalchemy_recorder_maps_record_to_orm_row() -> None:
     """_to_orm produces an LLMCall with cost quantized to Numeric(10,6)."""
     recorder = SqlAlchemyLLMCallRecorder(session=SimpleNamespace())  # type: ignore[arg-type]

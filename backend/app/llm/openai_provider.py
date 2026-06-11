@@ -15,12 +15,22 @@ row through the injected :class:`~app.llm.provider.LLMCallRecorder`:
 ``complete_structured`` uses the SDK's native strict structured-output support
 (``chat.completions.parse`` with ``response_format=<pydantic schema>``), which
 enforces a strict ``json_schema`` and returns a parsed Pydantic instance; a
-refusal or parse failure is surfaced as :class:`StructuredOutputError`.
+refusal, parse failure, or truncation/content-filter is surfaced as
+:class:`StructuredOutputError`.
+
+Error taxonomy (the §3.7 contract P2.6's ``graph_utils`` depends on). This module
+is the *only* place the ``openai`` SDK is imported, so it is also the only place
+that knows OpenAI's exception types. Every API call is wrapped so that an
+``openai.OpenAIError`` is translated — by :func:`_translate_openai_error` — into
+the provider-neutral taxonomy from :mod:`app.llm.provider`:
+:class:`LLMRetryableError` (429 / timeout / connection / 5xx → P2.6 retries) or
+:class:`LLMTerminalError` (auth / permission / unknown model / 4xx → P2.6 fails
+fast). No raw ``openai`` exception ever escapes this layer.
 
 Note on the reasoning-model family the registry currently points to: those
 models use ``max_completion_tokens`` (not ``max_tokens``) and only accept the
 default sampling temperature, so this provider does not set ``temperature`` and
-maps a caller's ``max_tokens`` opt onto ``max_completion_tokens``.
+maps a caller's ``max_tokens`` argument onto ``max_completion_tokens``.
 """
 
 from __future__ import annotations
@@ -28,6 +38,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+import openai
 from openai import AsyncOpenAI
 
 from app.core.config import get_settings
@@ -44,6 +55,9 @@ from app.llm.provider import (
     LLMCallRecord,
     LLMCallRecorder,
     LLMProvider,
+    LLMProviderError,
+    LLMRetryableError,
+    LLMTerminalError,
     NullLLMCallRecorder,
     StructuredOutputError,
 )
@@ -52,6 +66,68 @@ if TYPE_CHECKING:
     from openai.types import CompletionUsage
 
 _logger = get_logger(__name__)
+
+# A sane default per-request timeout. P2.6's graph_utils owns retry/backoff, so
+# the SDK does no retrying of its own (``max_retries=0``); this caps a single
+# attempt so a hung request fails (as a retryable timeout) instead of stalling.
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
+
+def _translate_openai_error(exc: openai.OpenAIError) -> LLMProviderError:
+    """Map an ``openai`` SDK exception onto the provider error taxonomy (§3.7).
+
+    Confines OpenAI's exception types to this module. The original message and
+    (where the SDK exposes one) HTTP status are preserved on the wrapped error so
+    a failure is still debuggable.
+
+    Retryable (transient — P2.6 retries with backoff): rate limit (429), request
+    timeout, connection error, internal server error, and any ``APIStatusError``
+    with ``status_code >= 500``.
+
+    Terminal (permanent — P2.6 fails fast): authentication, permission denied,
+    not-found (``model_not_found``), bad request, unprocessable entity, and any
+    other non-5xx ``APIStatusError`` (4xx). Anything unrecognized defaults to
+    terminal — we would rather fail fast than retry a fault we do not understand.
+    """
+    status_code = getattr(exc, "status_code", None)
+    message = getattr(exc, "message", None) or str(exc)
+    detail = f"openai {type(exc).__name__}: {message}"
+
+    # Retryable: explicit transient SDK types. APITimeoutError is a subclass of
+    # APIConnectionError, so the single APIConnectionError check covers both.
+    if isinstance(
+        exc,
+        (
+            openai.RateLimitError,
+            openai.APITimeoutError,
+            openai.APIConnectionError,
+            openai.InternalServerError,
+        ),
+    ):
+        return LLMRetryableError(detail, status_code=status_code)
+
+    # Terminal: explicit permanent SDK types.
+    if isinstance(
+        exc,
+        (
+            openai.AuthenticationError,
+            openai.PermissionDeniedError,
+            openai.NotFoundError,
+            openai.BadRequestError,
+            openai.UnprocessableEntityError,
+        ),
+    ):
+        return LLMTerminalError(detail, status_code=status_code)
+
+    # Status-coded fallback for any other APIStatusError: 5xx retryable, else
+    # terminal (4xx and anything unexpected).
+    if isinstance(status_code, int):
+        if status_code >= 500:
+            return LLMRetryableError(detail, status_code=status_code)
+        return LLMTerminalError(detail, status_code=status_code)
+
+    # No status (e.g. a non-status OpenAIError we did not enumerate): fail fast.
+    return LLMTerminalError(detail, status_code=status_code)
 
 
 class OpenAIProvider(LLMProvider):
@@ -74,7 +150,15 @@ class OpenAIProvider(LLMProvider):
             self._client = client
         else:
             settings = get_settings()
-            self._client = AsyncOpenAI(api_key=settings.openai_api_key)
+            # max_retries=0: P2.6's graph_utils owns retry/backoff, so the SDK
+            # must NOT silently retry — otherwise it would inflate observed
+            # latency and hide attempts (the recorder writes one llm_calls row
+            # per actual attempt). timeout caps a single attempt.
+            self._client = AsyncOpenAI(
+                api_key=settings.openai_api_key,
+                timeout=_DEFAULT_TIMEOUT_SECONDS,
+                max_retries=0,
+            )
 
     # -- recording -----------------------------------------------------------
 
@@ -141,19 +225,21 @@ class OpenAIProvider(LLMProvider):
         system: str,
         prompt: str,
         ctx: LLMCallContext,
-        **opts: object,
+        max_tokens: int | None = None,
     ) -> str:
         model = resolve_model(role)
-        max_tokens = opts.get("max_tokens")
         started = time.perf_counter()
-        response = await self._client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
-            ],
-            max_completion_tokens=max_tokens if isinstance(max_tokens, int) else None,
-        )
+        try:
+            response = await self._client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+                max_completion_tokens=max_tokens,
+            )
+        except openai.OpenAIError as e:
+            raise _translate_openai_error(e) from e
         prompt_tokens, completion_tokens = self._usage_tokens(response.usage)
         await self._record(
             ctx=ctx,
@@ -162,7 +248,30 @@ class OpenAIProvider(LLMProvider):
             completion_tokens=completion_tokens,
             started=started,
         )
-        return response.choices[0].message.content or ""
+        choice = response.choices[0]
+        content = choice.message.content
+        if not content:
+            # A reasoning model can spend the whole budget on reasoning and
+            # return empty content. Always surface it loudly; if it was truncated
+            # (finish_reason=length) fail hard — persisting an empty summary is
+            # worse than a loud failure. A legitimately-short, non-truncated
+            # completion still returns normally (as "").
+            finish_reason = getattr(choice, "finish_reason", None)
+            _logger.warning(
+                "llm_call.empty_content",
+                agent=ctx.agent,
+                node=ctx.node,
+                model=model,
+                finish_reason=finish_reason,
+                completion_tokens=completion_tokens,
+            )
+            if finish_reason == "length":
+                raise LLMTerminalError(
+                    "completion empty: finish_reason=length — increase "
+                    "max_tokens / reasoning budget "
+                    f"(agent={ctx.agent} node={ctx.node} model={model})"
+                )
+        return content or ""
 
     async def complete_structured(
         self,
@@ -172,20 +281,37 @@ class OpenAIProvider(LLMProvider):
         prompt: str,
         schema: type[BaseModelT],
         ctx: LLMCallContext,
-        **opts: object,
+        max_tokens: int | None = None,
     ) -> BaseModelT:
         model = resolve_model(role)
-        max_tokens = opts.get("max_tokens")
         started = time.perf_counter()
-        completion = await self._client.chat.completions.parse(
-            model=model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
-            ],
-            response_format=schema,
-            max_completion_tokens=max_tokens if isinstance(max_tokens, int) else None,
-        )
+        try:
+            completion = await self._client.chat.completions.parse(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+                response_format=schema,
+                max_completion_tokens=max_tokens,
+            )
+        except openai.LengthFinishReasonError as e:
+            # The model truncated before completing the JSON — .parse() raises
+            # this (an OpenAIError subclass) BEFORE returning. Surface as the
+            # structured-output failure, not a raw SDK error.
+            raise StructuredOutputError(
+                "structured output truncated: increase max_tokens / reasoning "
+                f"budget (agent={ctx.agent} node={ctx.node} schema={schema.__name__})"
+            ) from e
+        except openai.ContentFilterFinishReasonError as e:
+            # The response was content-filtered — also raised by .parse() before
+            # returning. Surface as a structured-output failure.
+            raise StructuredOutputError(
+                "structured output blocked by content filter "
+                f"(agent={ctx.agent} node={ctx.node} schema={schema.__name__})"
+            ) from e
+        except openai.OpenAIError as e:
+            raise _translate_openai_error(e) from e
         prompt_tokens, completion_tokens = self._usage_tokens(completion.usage)
         await self._record(
             ctx=ctx,
@@ -217,7 +343,10 @@ class OpenAIProvider(LLMProvider):
     ) -> list[list[float]]:
         model = resolve_model(role)
         started = time.perf_counter()
-        response = await self._client.embeddings.create(model=model, input=texts)
+        try:
+            response = await self._client.embeddings.create(model=model, input=texts)
+        except openai.OpenAIError as e:
+            raise _translate_openai_error(e) from e
         # Embeddings bill only prompt tokens; completion is always 0.
         prompt_tokens = response.usage.prompt_tokens if response.usage else 0
         await self._record(
