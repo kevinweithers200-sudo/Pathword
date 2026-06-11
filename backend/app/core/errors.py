@@ -19,6 +19,7 @@ import structlog
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = structlog.get_logger(__name__)
 
@@ -28,6 +29,9 @@ AUTH_INVALID_CREDENTIALS = "AUTH_INVALID_CREDENTIALS"
 AUTH_TOKEN_EXPIRED = "AUTH_TOKEN_EXPIRED"
 AUTH_TOKEN_INVALID = "AUTH_TOKEN_INVALID"
 FORBIDDEN = "FORBIDDEN"
+NOT_FOUND = "NOT_FOUND"
+METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+HTTP_ERROR = "HTTP_ERROR"
 INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
@@ -78,18 +82,40 @@ async def _validation_error_handler(
     _request: Request,
     exc: RequestValidationError,
 ) -> JSONResponse:
-    """Map Pydantic body/query validation failures to a 422 envelope."""
+    """Map Pydantic body/query validation failures to a 400 envelope (§7.1.2)."""
     fields = [
         {"loc": list(err.get("loc", [])), "message": err.get("msg", "")}
         for err in exc.errors()
     ]
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_400_BAD_REQUEST,
         content=_envelope(
             VALIDATION_ERROR,
             "Request validation failed.",
             {"fields": fields},
         ),
+    )
+
+
+async def _http_exception_handler(
+    _request: Request,
+    exc: StarletteHTTPException,
+) -> JSONResponse:
+    """Wrap Starlette/FastAPI HTTP exceptions in the §7.1.2 envelope.
+
+    Code mapping: 404 → NOT_FOUND, 405 → METHOD_NOT_ALLOWED, else HTTP_ERROR.
+    Status code is preserved from the original exception.
+    """
+    if exc.status_code == 404:
+        code = NOT_FOUND
+    elif exc.status_code == 405:
+        code = METHOD_NOT_ALLOWED
+    else:
+        code = HTTP_ERROR
+    message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=_envelope(code, message),
     )
 
 
@@ -111,5 +137,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         RequestValidationError,
         _validation_error_handler,  # type: ignore[arg-type]
+    )
+    app.add_exception_handler(
+        StarletteHTTPException,
+        _http_exception_handler,  # type: ignore[arg-type]
     )
     app.add_exception_handler(Exception, _unhandled_error_handler)

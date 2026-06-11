@@ -66,6 +66,8 @@ async def _check_db_and_migrations(database_url: str) -> tuple[str, str | None, 
         else:
             migrations_status = "behind"
 
+    except TimeoutError:
+        db_err = "timeout after 2s"
     except Exception as exc:  # noqa: BLE001
         db_err = str(exc)
     finally:
@@ -108,6 +110,8 @@ async def _check_redis(redis_url: str) -> tuple[str, str | None]:
         async with asyncio.timeout(2):
             await client.ping()
         return "ok", None
+    except TimeoutError:
+        return "error", "timeout after 2s"
     except Exception as exc:  # noqa: BLE001
         return "error", str(exc)
     finally:

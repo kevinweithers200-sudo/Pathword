@@ -55,15 +55,21 @@ class TokenPayload:
 
 def hash_password(password: str) -> str:
     """Hash a plaintext password with bcrypt (cost 12). Returns the UTF-8 hash."""
+    # bcrypt 5.x raises ValueError for inputs > 72 bytes; truncate to keep
+    # hash/verify consistent (standard bcrypt behaviour — bytes beyond 72 are ignored).
+    pw_bytes = password.encode("utf-8")[:72]
     salt = bcrypt.gensalt(rounds=_BCRYPT_ROUNDS)
-    digest = bcrypt.hashpw(password.encode("utf-8"), salt)
+    digest = bcrypt.hashpw(pw_bytes, salt)
     return digest.decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
     """Constant-time compare a plaintext password against a bcrypt hash."""
+    # bcrypt 5.x raises ValueError for inputs > 72 bytes; truncate to keep
+    # hash/verify consistent (standard bcrypt behaviour — bytes beyond 72 are ignored).
+    pw_bytes = plain.encode("utf-8")[:72]
     try:
-        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+        return bcrypt.checkpw(pw_bytes, hashed.encode("utf-8"))
     except (ValueError, TypeError):
         # Malformed stored hash — never authenticate.
         return False

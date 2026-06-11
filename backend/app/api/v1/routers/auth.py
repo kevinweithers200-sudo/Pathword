@@ -8,6 +8,7 @@ Both failures return the §7.1.2 envelope with 401.
 
 from __future__ import annotations
 
+import anyio
 from fastapi import APIRouter
 from sqlalchemy import select
 
@@ -49,14 +50,21 @@ async def login(body: LoginRequest, session: DbSession) -> TokenPairResponse:
 
     if user is None:
         # Equalize latency for unknown emails (constant-time-ish; §7).
-        verify_password(body.password, _DUMMY_HASH)
+        # Run bcrypt (~200 ms CPU) in a thread so the event loop stays free.
+        await anyio.to_thread.run_sync(
+            lambda: verify_password(body.password, _DUMMY_HASH)
+        )
         raise ApiError(
             AUTH_INVALID_CREDENTIALS,
             "Invalid email or password.",
             status=401,
         )
 
-    if not user.is_active or not verify_password(body.password, user.password_hash):
+    # Run bcrypt (~200 ms CPU) in a thread so the event loop stays free.
+    ok = await anyio.to_thread.run_sync(
+        lambda: user.is_active and verify_password(body.password, user.password_hash)
+    )
+    if not ok:
         raise ApiError(
             AUTH_INVALID_CREDENTIALS,
             "Invalid email or password.",
