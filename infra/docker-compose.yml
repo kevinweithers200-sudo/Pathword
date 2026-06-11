@@ -54,7 +54,7 @@ services:
     networks:
       - pathword_net
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -89,6 +89,7 @@ services:
     ports:
       - "9090:9090"
     volumes:
+      # prometheus.yml is a stub until Phase 6 (§12 Observability) populates it
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     networks:
       - pathword_net
