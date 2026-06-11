@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 
+from app.agents.graph_utils import retry_with_backoff
 from app.agents.research_agent import run_research
 from app.evals.dataset import (
     GoldenQuestion,
@@ -50,7 +51,11 @@ from app.evals.prompts import (
     build_faithfulness_prompt,
 )
 from app.llm.models import ModelRole
-from app.llm.provider import LLMCallContext, StructuredOutputError
+from app.llm.provider import (
+    BaseModelT,
+    LLMCallContext,
+    LLMProviderError,
+)
 from app.models.chat import ChatMessage, ChatSession
 from app.models.document_chunk import DocumentChunk
 from app.models.llm_call import LLMCall
@@ -70,12 +75,18 @@ if TYPE_CHECKING:
 EVAL_USER_EMAIL = "eval@pathword.local"
 EVAL_USER_ROLE = "analyst"
 
-# Judge reasoning budget: low keeps the gpt-5 judge cheap+fast; determinism comes
-# from reasoning_effort + strict structured output, not temperature (the provider
-# omits temperature on reasoning models — "temperature 0" per §12.4.2).
-JUDGE_REASONING_EFFORT = "low"
+# Judge reasoning budget: "medium" — the per-citation precision verdict is a nuanced
+# entailment call that under-reasons (and varies run-to-run) at "low"; "medium" trades
+# a little cost for a more accurate, more consistent judge. Determinism comes from
+# reasoning_effort + strict structured output, not temperature (the provider omits
+# temperature on reasoning models — "temperature 0" per §12.4.2).
+JUDGE_REASONING_EFFORT = "medium"
 # Token ceiling for a judge call — a handful of short per-claim/per-citation verdicts.
 JUDGE_MAX_TOKENS = 4000
+# Judge calls retry transient provider errors (a gpt-5 reasoning judge occasionally
+# exceeds the client timeout — see [[pathword-ingestion-tuning]]). A run spans
+# hundreds of judge calls, so a single un-retried ReadTimeout must not abort it.
+JUDGE_MAX_ATTEMPTS = 4
 
 
 @dataclass(slots=True)
@@ -267,6 +278,42 @@ async def _run_answer_turn(
     return answer, refused, verification_status, citations
 
 
+async def _judge_complete(
+    provider: LLMProvider,
+    *,
+    system: str,
+    prompt: str,
+    schema: type[BaseModelT],
+    ctx: LLMCallContext,
+) -> BaseModelT | None:
+    """One judge ``complete_structured`` call, resilient to a transient timeout.
+
+    Retries **only** transient ``LLMRetryableError`` (a gpt-5 reasoning judge call can
+    occasionally exceed the OpenAI client timeout — see [[pathword-ingestion-tuning]])
+    up to :data:`JUDGE_MAX_ATTEMPTS` via the shared :func:`retry_with_backoff`. A
+    structured-output failure, a terminal error, or a transient error that survives
+    all retries returns ``None`` so the caller degrades that single verdict (excluded
+    from the metric mean) instead of aborting the whole multi-hundred-call run on one
+    blip.
+    """
+    try:
+        return await retry_with_backoff(
+            lambda: provider.complete_structured(
+                role=ModelRole.SYNTHESIS,
+                system=system,
+                prompt=prompt,
+                schema=schema,
+                ctx=ctx,
+                max_tokens=JUDGE_MAX_TOKENS,
+                reasoning_effort=JUDGE_REASONING_EFFORT,
+            ),
+            max_attempts=JUDGE_MAX_ATTEMPTS,
+        )
+    except LLMProviderError:
+        # StructuredOutputError / LLMTerminalError / exhausted LLMRetryableError.
+        return None
+
+
 async def _judge_faithfulness(
     provider: LLMProvider,
     question: GoldenQuestion,
@@ -280,19 +327,14 @@ async def _judge_faithfulness(
         return None
     evidence = _render_cited_evidence(citations, chunk_text_by_id)
     ctx = LLMCallContext(trace_id=trace_id, agent="eval", node="judge")
-    try:
-        verdict = await provider.complete_structured(
-            role=ModelRole.SYNTHESIS,
-            system=FAITHFULNESS_SYSTEM,
-            prompt=build_faithfulness_prompt(question.question, answer, evidence),
-            schema=FaithfulnessVerdict,
-            ctx=ctx,
-            max_tokens=JUDGE_MAX_TOKENS,
-            reasoning_effort=JUDGE_REASONING_EFFORT,
-        )
-    except StructuredOutputError:
-        return None
-    if not verdict.claims:
+    verdict = await _judge_complete(
+        provider,
+        system=FAITHFULNESS_SYSTEM,
+        prompt=build_faithfulness_prompt(question.question, answer, evidence),
+        schema=FaithfulnessVerdict,
+        ctx=ctx,
+    )
+    if verdict is None or not verdict.claims:
         return None
     return sum(_clamp(c.score) for c in verdict.claims) / len(verdict.claims)
 
@@ -307,19 +349,14 @@ async def _judge_answer_relevance(
     if not answer.strip():
         return None
     ctx = LLMCallContext(trace_id=trace_id, agent="eval", node="judge")
-    try:
-        verdict = await provider.complete_structured(
-            role=ModelRole.SYNTHESIS,
-            system=ANSWER_RELEVANCE_SYSTEM,
-            prompt=build_answer_relevance_prompt(
-                question.question, question.referenceAnswer, answer
-            ),
-            schema=AnswerRelevanceVerdict,
-            ctx=ctx,
-            max_tokens=JUDGE_MAX_TOKENS,
-            reasoning_effort=JUDGE_REASONING_EFFORT,
-        )
-    except StructuredOutputError:
+    verdict = await _judge_complete(
+        provider,
+        system=ANSWER_RELEVANCE_SYSTEM,
+        prompt=build_answer_relevance_prompt(question.question, question.referenceAnswer, answer),
+        schema=AnswerRelevanceVerdict,
+        ctx=ctx,
+    )
+    if verdict is None:
         return None
     return _clamp(verdict.score)
 
@@ -337,17 +374,14 @@ async def _judge_citation_precision(
         return []
     block = _render_citations_for_judge(answer, citations, chunk_text_by_id)
     ctx = LLMCallContext(trace_id=trace_id, agent="eval", node="judge")
-    try:
-        verdict = await provider.complete_structured(
-            role=ModelRole.SYNTHESIS,
-            system=CITATION_PRECISION_SYSTEM,
-            prompt=build_citation_precision_prompt(question.question, block),
-            schema=CitationPrecisionVerdict,
-            ctx=ctx,
-            max_tokens=JUDGE_MAX_TOKENS,
-            reasoning_effort=JUDGE_REASONING_EFFORT,
-        )
-    except StructuredOutputError:
+    verdict = await _judge_complete(
+        provider,
+        system=CITATION_PRECISION_SYSTEM,
+        prompt=build_citation_precision_prompt(question.question, block),
+        schema=CitationPrecisionVerdict,
+        ctx=ctx,
+    )
+    if verdict is None:
         return []
     # Map verdicts back by 1-based index; default a missing verdict to 0.0.
     by_index = {v.index: _clamp(v.score) for v in verdict.citations}

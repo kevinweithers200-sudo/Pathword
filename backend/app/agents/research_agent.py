@@ -89,7 +89,6 @@ from app.llm.models import ModelRole
 from app.llm.provider import LLMCallContext, LLMTerminalError, StructuredOutputError
 from app.models.chat import ChatMessage
 from app.models.competitor import Competitor
-from app.models.topic import Topic
 from app.rag.citations import (
     CitationDraft,
     extract_and_renumber,
@@ -178,10 +177,23 @@ GENERATE_MAX_TOKENS = 2500
 #: below; this guards the rerank-off configuration.
 VECTOR_REFUSAL_THRESHOLD = 0.30
 
-#: §6.5.3 / §6.3.3 minimum rerank relevance grade a candidate must reach for the
-#: answer to proceed (rerank enabled). If NO reranked candidate grades ≥ this, the
-#: retrieval confidence is too low and the turn refuses.
+#: §6.5.3 / §6.3.3 grade at which a reranked candidate is "substantively relevant"
+#: (the §6.3.3 rubric: 3 directly answers, 2 substantively relevant, 1 topically
+#: adjacent, 0 irrelevant). Retained as the relevance notion; it is NO LONGER the
+#: refusal threshold (see :data:`RERANK_REFUSAL_MIN_GRADE`).
 MIN_RELEVANCE_GRADE = 2
+
+#: §6.5.3 (P3.8 amendment) rerank refusal threshold. The post-rerank gate is now a
+#: COARSE filter: the turn refuses HERE only when NO reranked candidate reaches even
+#: this grade — i.e. every candidate is graded 0 (irrelevant). A topically-adjacent-
+#: or-better candidate (grade ≥ 1) proceeds to generation, where the grounded prompt's
+#: rule-3 refusal — flagged into ``verification.refused`` (§6.5.3) — makes the precise,
+#: evidence-based refusal decision. Decoupling the refusal threshold from
+#: ``MIN_RELEVANCE_GRADE`` (=2) stops the noisy ``reasoning_effort="minimal"`` reranker
+#: from FALSE-refusing clearly-relevant docs it under-grades to 1 (P3.8 eval: 5/45
+#: answerable competitor questions wrongly refused), while adversarial questions still
+#: refuse at the generator because their evidence does not answer the question.
+RERANK_REFUSAL_MIN_GRADE = 1
 
 #: §6.5.2 step-4 repair-or-refuse threshold: if dropped (unsupported) factual
 #: sentences exceed this fraction of factual sentences, the draft is discarded and
@@ -451,21 +463,23 @@ async def _resolve_filters(session: AsyncSession, rewrite: QueryRewrite) -> Retr
                     matched.append(comp.id)
             competitor_ids = tuple(matched) or None
 
-    # topics -> ids (case-insensitive name match against the seeded taxonomy).
-    topic_ids: tuple[uuid.UUID, ...] | None = None
-    if rewrite.topics:
-        wanted_topics = {t.strip().lower() for t in rewrite.topics if t.strip()}
-        if wanted_topics:
-            topic_rows = (await session.execute(select(Topic))).scalars().all()
-            matched_topics = [t.id for t in topic_rows if t.name.strip().lower() in wanted_topics]
-            topic_ids = tuple(matched_topics) or None
-
-    doc_types: tuple[str, ...] | None = tuple(rewrite.doc_types) or None
-
+    # doc_type / topic auto-extraction is DISABLED for the chat rewrite (§6.3.4 P3.8
+    # amendment). These are HARD pre-filters, but the rewrite LLM infers them
+    # NON-DETERMINISTICALLY from natural-language questions that never asked for them —
+    # e.g. a "What did X launch called Y?" question intermittently gets a
+    # doc_type=product_launch filter that EXCLUDES the gold doc when the launch was
+    # actually announced in a news_article (P3.8 eval: false refusals that flipped
+    # run-to-run). Tightening prompt wording is whack-a-mole against that
+    # non-determinism, and unfiltered recall@10 is 1.00 (the gold doc is always
+    # reachable), so retrieval keeps only the RELIABLE auto filters — competitor
+    # (well-tagged after the P2.9 backfill) and explicit date windows — and lets
+    # semantic retrieval + rerank handle doc-type / topic relevance. Explicit
+    # user-set UI doc_type/topic filters (Phase 5) flow through the API as
+    # RetrievalFilters directly, not via this rewrite, so they are unaffected.
     return RetrievalFilters(
-        doc_types=doc_types,
+        doc_types=None,
         competitor_ids=competitor_ids,
-        topic_ids=topic_ids,
+        topic_ids=None,
         date_from=_parse_iso_datetime(rewrite.date_from),
         date_to=_parse_iso_datetime(rewrite.date_to),
     )
@@ -788,6 +802,12 @@ async def _verify_impl(
         quotes=quotes,
         dropped=dropped,
     )
+    # A GENERATOR-emitted refusal (grounded prompt rule 3) ships through this path —
+    # not the graph ``refuse`` node — so flag ``refusal`` from the final text too, so
+    # ``verification.refused`` is true for EVERY refusal regardless of path (§6.5.3:
+    # refusal frequency must be queryable). The eval's refusal-correctness check reads
+    # this flag, and a generator refusal carries no citations.
+    is_refusal = final_answer.strip().startswith(prompts.REFUSAL_PHRASE)
     return {
         "draft_answer": final_answer,
         "final_answer": final_answer,
@@ -798,6 +818,7 @@ async def _verify_impl(
         "repaired_markers": repaired_markers,
         "suggested_questions": suggested,
         "finish_reason": "stop",
+        "refusal": is_refusal,
     }
 
 
@@ -1005,19 +1026,25 @@ def _route_after_retrieve(state: ResearchState) -> str:
 
 
 def _route_after_rerank(state: ResearchState) -> str:
-    """Refusal gate after ``rerank`` (§6.5.3 row 1): no candidate graded ≥2 → refuse.
+    """Coarse refusal gate after ``rerank`` (§6.5.3, P3.8 amendment): refuse only when
+    every reranked candidate is graded 0 (irrelevant).
 
-    With rerank enabled, the agent refuses when NO reranked candidate reached
-    :data:`MIN_RELEVANCE_GRADE` (relevance grade ≥ 2). On the RRF fallback (rerank
-    timed out / failed → grades are ``None``), we do NOT refuse on this signal —
-    availability beats a confidence gate we could not actually evaluate, and the
+    With rerank enabled, the agent refuses at THIS stage only when NO reranked
+    candidate reached :data:`RERANK_REFUSAL_MIN_GRADE` (i.e. the best grade is 0). A
+    topically-adjacent-or-better candidate (grade ≥ 1) proceeds to
+    ``generate_with_citations``, where the grounded prompt's rule-3 refusal — flagged
+    into ``verification.refused`` — makes the precise, evidence-based refusal decision.
+    This replaces the former grade-≥2 gate, which false-refused clearly-relevant docs
+    that the ``reasoning_effort="minimal"`` reranker under-graded to 1 (P3.8 eval).
+    On the RRF fallback (rerank timed out / failed → grades are ``None``), we do NOT
+    refuse — availability beats a confidence gate we could not evaluate, and the
     grounded prompt + verify still guard hallucination.
     """
     reranked = state.get("reranked", [])
     if not reranked:
         return "refuse"
     graded = [r.relevance_grade for r in reranked if r.relevance_grade is not None]
-    if graded and max(graded) < MIN_RELEVANCE_GRADE:
+    if graded and max(graded) < RERANK_REFUSAL_MIN_GRADE:
         return "refuse"
     return "generate_with_citations"
 
@@ -1321,6 +1348,7 @@ __all__ = [
     "GENERATE_REASONING_EFFORT",
     "VERIFY_REASONING_EFFORT",
     "MIN_RELEVANCE_GRADE",
+    "RERANK_REFUSAL_MIN_GRADE",
     "VECTOR_REFUSAL_THRESHOLD",
     "MAX_REGEN",
 ]

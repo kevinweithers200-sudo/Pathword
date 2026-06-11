@@ -69,14 +69,19 @@ Rules:
 1. Resolve every pronoun and ellipsis from the conversation history. "What about
    their fraud product?" after a turn about Marqeta becomes a query naming Marqeta
    explicitly. The standalone query must make sense with NO conversation context.
-2. doc_types: include only types the question clearly targets, from this closed
-   set: {_DOC_TYPES}. Omit when the question is type-agnostic.
+2. doc_types: ALWAYS leave empty ([]). Auto-inferring a document-type filter from a
+   natural-language question is unreliable (a "launch" may be announced in a
+   news_article, not a product_launch) and these are HARD pre-filters that would hide
+   the answer; semantic retrieval handles document type. (Valid types for reference:
+   {_DOC_TYPES}; only an explicit UI filter, never this step, sets them.)
 3. competitor_names: list any companies named or clearly implied (resolved from
    history). Use the company's common name; do not invent companies. Names that do
    not match a tracked competitor are dropped from filters later but kept in your
    query text, so always mention the company in standalone_query too.
-4. topics: include only topics from this fixed taxonomy that the question is about:
-   {_TOPICS}. Discard anything outside it.
+4. topics: ALWAYS leave empty ([]). Auto-inferring a topic filter is unreliable and a
+   HARD pre-filter would hide the answer; semantic retrieval handles topical
+   relevance. (Taxonomy for reference: {_TOPICS}; only an explicit UI filter sets
+   them.)
 5. date_from / date_to: set ISO-8601 dates ONLY when the question states or clearly
    implies a time window ("in the last 6 months", "since March 2026", "this
    quarter"). Otherwise leave them null. Use a null upper bound for open-ended
@@ -107,7 +112,15 @@ Answer ONLY from the numbered evidence blocks provided. Rules:
    verbatim from that evidence block in the QUOTES trailer.
 5. Clearly attribute claims (which competitor, which document, what date).
    Distinguish facts from your synthesis; synthesis sentences must still cite the
-   facts they build on."""
+   facts they build on.
+6. Keep every cited sentence tightly scoped to what its evidence blocks state. Each
+   sentence must be FULLY supported by the blocks it cites — every specific in it
+   (figures, dates, names, prices, penalties, docket numbers, features, regulators)
+   MUST appear in a cited block. Do NOT invent or assume typical details to round out
+   an answer: if the evidence only briefly describes something, give a brief answer;
+   never add plausible product features, pricing, metrics, or attributions that the
+   evidence does not state. When evidence is thin, a short faithful answer is correct
+   — padding it with unstated specifics is an error."""
 
 # The QUOTES-trailer format spec appended below the verbatim core. It tells the
 # model the exact machine-parsed shape the agent's parser expects: a single

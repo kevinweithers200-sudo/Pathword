@@ -2148,6 +2148,8 @@ The `rewrite_query` node makes retrieval multi-turn-safe. Input: the new user me
 
 Rules enforced by the prompt and post-validation in `backend/app/rag/retrieval.py`: pronouns and ellipses resolved from history ("what about their fraud product?" → competitor from prior turn); `competitorNames` matched case-insensitively against the `competitors` table (unmatched names are dropped from filters but kept in `standaloneQuery` text); `topics` must come from the fixed seed taxonomy (AI, Lending, Payments, Embedded Finance, Partnerships, Regulation, Fraud Detection, Digital Banking, Crypto, BaaS) or they are discarded; extracted filters merge with — and explicit user-set UI filters always override — the persona preset defaults below. The `standaloneQuery` is what gets embedded and FTS-matched.
 
+> **Amendment (P3.8, 2026-06-11) — `rewrite_query` no longer auto-infers `docTypes`/`topics`.** They are HARD pre-filters, but the rewrite LLM inferred them NON-DETERMINISTICALLY from questions that never asked for them, silently excluding the answer: the P3.8 eval saw "How much did Chime raise?" guess `docTypes=[news_article, press_release]` + two topics, and "What did Green Dot launch called HelixSuite?" intermittently guess `docType=product_launch` though that launch was a `news_article` — both dropping the gold doc from the pre-filtered pool and false-refusing (and *flipping* run-to-run, since the inference is stochastic). Tightening the prompt to "explicit-only" reduced but did not eliminate the leakage. Because unfiltered `recall@10 = 1.00` (the gold doc is always reachable) and semantic retrieval + rerank already capture document-type/topic relevance, the chat `rewrite_query` now extracts ONLY the reliable auto filters — `competitorNames` (well-tagged after the P2.9 backfill) and explicit date windows — and `_resolve_filters` forces `docTypes`/`topics` to null regardless of what the model emits. Explicit user-set UI `docType`/`topic` filters (Phase 5) still apply: they flow through the API as `RetrievalFilters` directly, not through this rewrite. The `docTypes`/`topics` fields remain in the `QueryRewrite` schema (and in `/search`, §7.4.4) for that UI path.
+
 #### 6.3.5 Per-persona retrieval presets
 
 Defined in `backend/app/rag/presets.py`, keyed by the RBAC role on the JWT. Presets supply **defaults only**; anything explicit in the query or UI filters wins.
@@ -2264,7 +2266,13 @@ Answer ONLY from the numbered evidence blocks provided. Rules:
 5. Clearly attribute claims (which competitor, which document, what date).
    Distinguish facts from your synthesis; synthesis sentences must still cite the
    facts they build on.
+6. Keep every cited sentence tightly scoped to what its evidence blocks state. Do NOT
+   pad a cited claim with unstated elaboration, framing, motive, or inferred detail —
+   if a specific is not in the cited evidence, omit it rather than appending it to a
+   citation. Each sentence must be FULLY supported by the blocks it cites.
 ```
+
+> **Amendment (P3.8, 2026-06-11):** Rule 6 was added after the P3.8 eval showed citation precision at 0.79 (below the 0.90 gate) caused by the generator packing unstated elaboration into otherwise-supported sentences (the per-citation judge rating those sentences "partially supported"). Rule 6 holds each cited sentence to full per-citation support. (The prompt module is `backend/app/agents/prompts/research.py`, not `backend/app/rag/prompts.py` — prompts are colocated with their consuming agent per Section 4.)
 
 gpt-5 generates the answer; the QUOTES trailer is machine-parsed into `citations.quote` values and removed from the user-visible content.
 
@@ -2284,10 +2292,13 @@ The agent answers `"Not found in monitored sources."` (plus the one-sentence sug
 
 | Condition | Threshold |
 |---|---|
-| Rerank enabled: no candidate graded relevance ≥ 2 | refuse |
+| Rerank enabled: **every** reranked candidate graded relevance 0 (none even topically adjacent) | refuse at the rerank gate |
+| Rerank enabled: best candidate graded ≥ 1 but the generator (rule 3) finds the evidence does not answer | refuse at the generator (the precise, evidence-based decision) |
 | Rerank disabled: best vector cosine similarity < 0.30 **and** zero FTS-arm hits | refuse |
 | Fused candidate list is empty after filters | refuse, and the suggestion names the filter most likely responsible (narrowest of date window / competitor / doc_type) |
 | Verification still has unsupported sentences after the single 6.5.2 step-4 repair | **not** a refusal — the survivors are flagged `[unverified]` and the turn ships `verificationStatus="partial"` (reconciled with 6.5.2 step 4; a refusal here would discard a usable partial answer for an interactive turn) |
+
+> **Amendment (P3.8, 2026-06-11):** The post-rerank gate was relaxed from "no candidate graded ≥ 2 → refuse" to "every candidate graded 0 → refuse." The P3.8 eval showed the original grade-≥2 gate FALSE-refused 5/45 answerable competitor questions whose gold doc was clearly relevant but the `reasoning_effort="minimal"` reranker under-graded to 1 (a vector-confidence veto was rejected — answerable and adversarial questions overlap on cosine, 0.64–0.80 vs up to 0.63). The reranker grade is too noisy to be the *precise* refusal gate, so it is now only a coarse filter (refuse iff nothing is even topically relevant); the **generator's** rule-3 refusal — which reads the actual evidence and is flagged into `verification.refused` whichever path emits it — is the precise refusal decision. Adversarial questions still refuse (their evidence does not answer the question); clearly-relevant docs the reranker under-grades to 1 now proceed to a grounded answer. `verification.refused` is set true for **both** the graph `refuse` node AND a generator-emitted refusal phrase, so refusal frequency stays complete.
 
 Refusals are stored as normal assistant `chat_messages` rows with zero `citations` rows and `verification.refused = true`, so refusal frequency is queryable for Section 12. Observability dashboards.
 
@@ -4902,7 +4913,7 @@ uv run python scripts/eval_rag.py \
 
 > **Amendment (P3.8) — gold-doc id resolution.** The `doc-mock-NNNN` ids in `golden_questions.jsonl` `mustCiteAny` are the connector external ids and are **not** persisted on `documents`; they resolve to `documents.id` by **url** (verified unique + stable across the corpus), loaded from the per-doc `data/mock/*.json`, with a recomputed `content_hash` as a fallback. The resolver fails loudly if any gold id is absent from the mock corpus or unresolved to a `documents` row.
 
-> **Finding (P3.8) — competitor-filter starvation on the degraded corpus.** With the live 150-doc corpus in its P2.9 state, **96/150 documents have `competitor_id = NULL`** (the metadata-extraction node was enrichment-degraded under concurrent load — see the ingestion-tuning runbook note). The `research_agent` `rewrite_query` node resolves a named competitor into a **hard pre-filter** on `documents.competitor_id`, so any competitor-named question excludes the (correctly-retrieved) gold doc whenever that doc's `competitor_id` is NULL, driving a false refusal at the rerank grade gate. Unfiltered retrieval is excellent (recall@10 = 1.00, MRR = 0.97), but on this corpus 28/45 answerable golden questions false-refuse, so the answer-side judge gates (answer-relevance, citation-precision) and refusal-correctness cannot pass. This is a real retrieval-quality gap, not a harness or authoring defect; re-linking `competitor_id` from the authoritative mock `competitor_name` is the fix and is a **Phase-6** operational task (the runbook's failed/degraded-doc recovery), out of P3.8 scope.
+> **Finding (P3.8) — hard-pre-filter starvation, RESOLVED.** The P3.8 eval surfaced two hard-pre-filter defects that false-refused answerable golden questions even though unfiltered retrieval is excellent (recall@10 = 1.00, MRR = 0.97). (1) **`competitor_id = NULL` on 96/150 docs:** ingestion set `documents.competitor_id` from gpt-5-mini's *inferred* `metadata.competitor_name` (under-/mis-populated — only 54/135 named docs linked, 29 to the wrong competitor) rather than the authoritative `competitor_name` the mock connector carries. Fixed by `scripts/backfill_competitor_ids.py` (deterministic relink by stable `url` → `competitors.id`); the corpus now matches the ground-truth manifest (135 linked, 15 industry-wide NULL). (2) **`rewrite_query` over-extracting `docTypes`/`topics`:** inferred hard filters the user never asked for, dropping the gold doc from the pre-filtered pool (see the §6.3.4 amendment — extraction is now explicit-only). A pooled-connection checkpointer and the broader ingestion-quality relink belong to Phase 6, but the P3.8 gate blockers are fixed in-task.
 
 #### 12.4.4 CI gating and cadence
 
