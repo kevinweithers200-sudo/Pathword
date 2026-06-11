@@ -29,6 +29,7 @@ Behavior
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
@@ -102,6 +103,13 @@ class FakeLLMProvider(LLMProvider):
         Optional in-memory overrides for the fixture maps (keyed by
         ``'<agent>::<node>'``), letting a test inject responses without touching
         files. When omitted, the on-disk fixtures are loaded.
+    delays:
+        ``{(agent, node): seconds}`` — ``await asyncio.sleep(seconds)`` before that
+        node's call returns, so a test can make one node BLOCK longer than a tiny
+        soft-timeout budget and exercise the worker's timeout self-heal (CRITICAL
+        C1) deterministically, with no real slow LLM. Applied by whichever method
+        (``complete`` / ``complete_structured`` / ``embed``) the node calls, AFTER
+        the failure hooks (a node can't both fail and block).
     """
 
     def __init__(
@@ -112,10 +120,12 @@ class FakeLLMProvider(LLMProvider):
         fail_with: dict[tuple[str, str], type[Exception]] | None = None,
         completions: dict[str, str] | None = None,
         structured: dict[str, dict[str, object]] | None = None,
+        delays: dict[tuple[str, str], float] | None = None,
     ) -> None:
         self._recorder: LLMCallRecorder = recorder or NullLLMCallRecorder()
         self._fail_on: set[tuple[str, str]] = set(fail_on or set())
         self._fail_with: dict[tuple[str, str], type[Exception]] = dict(fail_with or {})
+        self._delays: dict[tuple[str, str], float] = dict(delays or {})
         # Per-(agent, node) record of the ``max_tokens`` argument the LAST
         # ``complete``/``complete_structured`` call for that node received (the
         # value is identical across runs of one node). Lets a test assert the
@@ -147,6 +157,18 @@ class FakeLLMProvider(LLMProvider):
                 f"FakeLLMProvider injected {exc_type.__name__} on {method} for "
                 f"agent={ctx.agent} node={ctx.node}"
             )
+
+    async def _maybe_delay(self, ctx: LLMCallContext) -> None:
+        """Sleep this node's injected ``delays`` duration, if any (timeout tests).
+
+        Lets a test make one node block longer than a tiny soft-timeout budget so
+        the worker's per-document soft timeout fires and self-heals (CRITICAL C1),
+        with no real slow LLM. A real ``asyncio.sleep`` so the enclosing
+        ``asyncio.timeout`` cancels it exactly as it would a real overrunning call.
+        """
+        delay = self._delays.get((ctx.agent, ctx.node))
+        if delay:
+            await asyncio.sleep(delay)
 
     async def _record(
         self,
@@ -191,6 +213,7 @@ class FakeLLMProvider(LLMProvider):
             raise RuntimeError(
                 f"FakeLLMProvider scripted failure for agent={ctx.agent} node={ctx.node}"
             )
+        await self._maybe_delay(ctx)
         key = _fixture_key(ctx.agent, ctx.node)
         if key not in self._completions:
             raise FixtureNotFoundError(
@@ -224,6 +247,7 @@ class FakeLLMProvider(LLMProvider):
                 f"FakeLLMProvider scripted structured-output failure for "
                 f"agent={ctx.agent} node={ctx.node}"
             )
+        await self._maybe_delay(ctx)
         key = _fixture_key(ctx.agent, ctx.node)
         if key not in self._structured:
             raise FixtureNotFoundError(
@@ -258,6 +282,7 @@ class FakeLLMProvider(LLMProvider):
             raise RuntimeError(
                 f"FakeLLMProvider scripted embed failure for agent={ctx.agent} node={ctx.node}"
             )
+        await self._maybe_delay(ctx)
         vectors = [self._pseudo_embedding(text) for text in texts]
         model = resolve_model(role)
         await self._record(

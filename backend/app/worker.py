@@ -69,12 +69,14 @@ exclusively through ``run_ingestion_for_document``.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from typing import cast as type_cast
 
 from arq.connections import RedisSettings
+from arq.worker import func as arq_func
 from sqlalchemy import CursorResult, Text, bindparam, cast, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.exc import IntegrityError
@@ -100,19 +102,44 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Per-document ARQ job timeout. One document is LLM-bound: five structured
-# extraction calls + an embedding batch (the models resolve inside the provider
-# from ModelRole — never named here), each with the provider's own 60s per-attempt
-# cap and the graph's retry-with-backoff. ~120s leaves headroom for a
-# slow-but-not-hung document without letting a truly wedged job hold a worker slot
-# indefinitely (a job that exhausts ARQ retries is the dead-letter event, §4.0).
-# The fan-out job is comparatively cheap (file reads + inserts) and shares this
-# ceiling.
+# Global ARQ job timeout — the ceiling for the fan-out job (run_source_ingestion),
+# which is comparatively cheap (file reads + inserts). The per-document job
+# (ingest_document) overrides this with its own GENEROUS per-function timeout (see
+# _INGEST_DOC_HARD_TIMEOUT_SECONDS) because it is LLM-bound, so the two jobs keep
+# independent budgets rather than sharing one ceiling.
 _JOB_TIMEOUT_SECONDS = 120
 
-# NFR-4 pins worker concurrency at 8 in-flight jobs (§2, §4): with five LLM calls
-# per document this bounds peak OpenAI concurrency and DB connections from the
-# worker. ARQ runs at most this many job coroutines at once.
+# Per-document ARQ HARD timeout (a backstop, NOT the normal exit). One document is
+# LLM-bound: FOUR structured complete_structured calls (metadata, entities, topics,
+# events) + ONE embedding batch (the models resolve inside the provider from
+# ModelRole — never named here), each with the provider's own per-attempt cap and
+# the graph's retry-with-backoff. This is ARQ's own default (300s) and sits
+# comfortably ABOVE the internal soft budget below, so in normal operation the
+# soft budget (which self-heals — see ingest_document) always fires FIRST. The hard
+# timeout only matters if ingest_document itself wedges OUTSIDE the soft-budget
+# block (it should never be reached); when it does fire, arq 0.28 on Python 3.12
+# does NOT retry it (asyncio.wait_for raises TimeoutError, which is not a
+# CancelledError subclass, so it hits arq's fail branch — see CRITICAL C1) — hence
+# the soft budget is the real protection and this is purely a last-resort cap.
+_INGEST_DOC_HARD_TIMEOUT_SECONDS = 300
+
+# Internal SOFT per-document budget (CRITICAL C1). ingest_document wraps the graph
+# run in ``asyncio.timeout(SOFT_DOC_BUDGET_SECONDS)``; on expiry it self-heals — it
+# marks the doc ``failed`` (timeout), atomically bumps ``docs_failed``, and runs the
+# completion flip — then RETURNS NORMALLY (the arq job SUCCEEDS). This converts a
+# slow doc into a clean ``failed`` doc that advances the run counter, instead of a
+# hard arq-kill that strands the row in ``pending`` and never bumps the counter
+# (which would leave docs_ingested+docs_failed < docs_discovered forever, so the
+# run never flips to terminal — the P2.9 "150/150, zero stuck" DoD breaker). Sits
+# comfortably under _INGEST_DOC_HARD_TIMEOUT_SECONDS so it always wins the race.
+# Module-level (not a closure) so a test can monkeypatch it to a tiny value and
+# exercise the self-heal path deterministically without a real slow LLM.
+SOFT_DOC_BUDGET_SECONDS = 240
+
+# NFR-4 pins worker concurrency at 8 in-flight jobs (§2, §4): with four structured
+# LLM calls + one embedding batch per document this bounds peak OpenAI concurrency
+# and DB connections from the worker. ARQ runs at most this many job coroutines at
+# once.
 _MAX_JOBS = 8
 
 # Retain each ARQ job result in Redis for 7 days (§4.0: the result record is the
@@ -167,6 +194,22 @@ def _jsonb_array_append(key: str, item: Any) -> Any:
     return _jsonb_append(IngestionRun.stats, key, item)
 
 
+def _jsonb_counter_incr(base: Any, key: str) -> Any:
+    """``jsonb_set(base, '{key}', to_jsonb(COALESCE(stats[key], 0) + 1), true)``.
+
+    Increments the integer counter at the ORIGINAL column's ``stats[key]`` (a
+    missing/NULL key counts as 0 via ``COALESCE``), writing the result into
+    ``base`` (the ``stats`` column, or a prior ``jsonb_set`` expression so it
+    composes with appends in one UPDATE — see ``_jsonb_append``). The current value
+    is read from the original column with ``->>`` cast to ``int`` so a concurrent
+    job's pending write is never observed; the race-critical run counters are still
+    the plain ``docs_*`` columns, so this best-effort jsonb counter (e.g.
+    ``enrichment_degraded_docs``, I2) is progress detail only.
+    """
+    current = func.coalesce(IngestionRun.stats[key].as_integer(), 0)
+    return func.jsonb_set(base, _jsonb_path(key), func.to_jsonb(current + 1), True)
+
+
 # ---------------------------------------------------------------------------
 # Startup / shutdown — engine + provider lifecycle.
 # ---------------------------------------------------------------------------
@@ -188,7 +231,13 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     reset_provider()
     provider = get_provider(SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker))
     ctx["provider"] = provider
-    logger.info("worker.startup", max_jobs=_MAX_JOBS, job_timeout_s=_JOB_TIMEOUT_SECONDS)
+    logger.info(
+        "worker.startup",
+        max_jobs=_MAX_JOBS,
+        job_timeout_s=_JOB_TIMEOUT_SECONDS,
+        ingest_doc_hard_timeout_s=_INGEST_DOC_HARD_TIMEOUT_SECONDS,
+        soft_doc_budget_s=SOFT_DOC_BUDGET_SECONDS,
+    )
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:
@@ -341,8 +390,36 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
     (terminal ``failed``) counter via a SQL expression, records a ``failed_docs``
     entry on failure, and attempts the terminal completion flip.
 
+    Self-healing soft timeout (CRITICAL C1)
+    ---------------------------------------
+    The graph run is wrapped in an INTERNAL soft budget
+    (``asyncio.timeout(SOFT_DOC_BUDGET_SECONDS)``). If a document's graph (four
+    reasoning extractions + an embedding batch + in-node retries, possibly under a
+    429 storm) overruns the budget, the soft ``TimeoutError`` cancels the graph's
+    session (session A rolls back, leaving the row ``pending``). We then open a
+    FRESH session, mark the doc ``failed`` with a timeout note, atomically bump
+    ``docs_failed``, run the completion flip, and RETURN NORMALLY — the arq job
+    SUCCEEDS. This converts a slow doc into a clean ``failed`` doc that ADVANCES the
+    run, instead of letting the arq HARD ``job_timeout`` cancel the job (which arq
+    0.28 on Python 3.12 does NOT retry — see ``_INGEST_DOC_HARD_TIMEOUT_SECONDS``)
+    and strand the row in ``pending`` with the counter unbumped (which would leave
+    ``docs_ingested + docs_failed < docs_discovered`` forever, so the completion
+    flip never fires and the run is stuck ``running`` — the P2.9 "150/150, zero
+    stuck" DoD breaker, with no P4 sweeper to recover it).
+
+    Net invariant: EVERY ingest_document outcome — processed | structural-failure |
+    enrichment-degraded | timeout — bumps EXACTLY ONE run counter, so the run always
+    reaches a terminal status.
+
     After a successful persist, enqueues the Phase-4 follow-up jobs for each new
     event — see the ``TODO(P4)`` seam below.
+
+    Note on operator observability: every counter bump and the completion flip run
+    as ``UPDATE``s on ``ingestion_runs``, and ``updated_at`` is owned by the
+    per-table ``set_updated_at`` trigger (migration 0002), so the run's
+    ``updated_at`` advances on every bump. A P2.9 operator script can therefore
+    detect a stalled run by ``updated_at`` staleness (the full reconcile sweep is
+    P2.9/P4).
 
     Returns the per-document outcome dict (also the ARQ job result).
     """
@@ -354,18 +431,32 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
     )
     trace_id = str(uuid.uuid4())
 
-    async with sessionmaker() as session:
-        source_id = await _source_id_for_run(session, rid)
-        result = await run_ingestion_for_document(
-            provider,
-            session,
-            did,
-            source_id=source_id,
-            trace_id=trace_id,
-            ingestion_run_id=rid,
-        )
+    try:
+        async with asyncio.timeout(SOFT_DOC_BUDGET_SECONDS):
+            async with sessionmaker() as session:
+                source_id = await _source_id_for_run(session, rid)
+                result = await run_ingestion_for_document(
+                    provider,
+                    session,
+                    did,
+                    source_id=source_id,
+                    trace_id=trace_id,
+                    ingestion_run_id=rid,
+                )
+    except TimeoutError:
+        # Soft budget exceeded: the graph's session was cancelled/rolled back, so
+        # the doc row is back to ``pending``. Self-heal on a FRESH session — mark it
+        # ``failed`` (timeout), bump ``docs_failed``, flip the run — then return
+        # normally so the arq job SUCCEEDS (CRITICAL C1).
+        return await _handle_doc_timeout(sessionmaker, rid, did, trace_id)
 
     failed = result.status == "failed"
+    # A doc that persisted ``processed`` but carries enrichment NodeErrors is an
+    # enrichment-DEGRADED success (partial-success contract: empty entities/topics/
+    # events from an exhausted-retry 429 storm). It still counts as ``docs_ingested``
+    # — but is invisible at the run level unless surfaced, so we tally it in
+    # ``stats.enrichment_degraded_docs`` for run-level diagnosability (IMPORTANT I2).
+    enrichment_degraded = not failed and result.status == "processed" and bool(result.errors)
 
     # Atomic counter bump (SQL expression — never read-modify-write, so concurrent
     # ingest_document jobs cannot lose a count) + best-effort stats append, in one
@@ -389,6 +480,13 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
             stats_expr = _jsonb_append(stats_expr, "failed_docs", failed_entry)
         else:
             values["docs_ingested"] = IngestionRun.docs_ingested + 1
+            if enrichment_degraded:
+                # Run-level visibility for a 429-degraded doc (I2): bump a count and
+                # record the document_id, both folded onto the trace_ids append so
+                # all three land in one UPDATE. The doc stays ``processed`` (the
+                # partial-success contract is unchanged); this is diagnostics only.
+                stats_expr = _jsonb_counter_incr(stats_expr, "enrichment_degraded_docs")
+                stats_expr = _jsonb_append(stats_expr, "enrichment_degraded_document_ids", str(did))
         values["stats"] = stats_expr
         await session.execute(update(IngestionRun).where(IngestionRun.id == rid).values(**values))
         await session.commit()
@@ -410,6 +508,7 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
         status=result.status,
         chunks=result.chunk_count,
         events=result.event_count,
+        enrichment_degraded=enrichment_degraded,
         run_completed=completed,
         trace_id=trace_id,
     )
@@ -418,6 +517,81 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
         "status": result.status,
         "chunk_count": result.chunk_count,
         "event_count": result.event_count,
+        "enrichment_degraded": enrichment_degraded,
+    }
+
+
+async def _handle_doc_timeout(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    run_id: uuid.UUID,
+    document_id: uuid.UUID,
+    trace_id: str,
+) -> dict[str, Any]:
+    """Self-heal a soft-budget timeout: mark the doc ``failed`` + advance the run.
+
+    The graph's session was cancelled by the ``asyncio.timeout`` and rolled back
+    (the row is back at ``pending``), so this opens a FRESH committing session to:
+    1. Set the document ``status='failed'`` + a timeout ``error_detail``.
+    2. Atomically bump ``docs_failed`` (SQL expression) and append a ``failed_docs``
+       + ``trace_ids`` entry (one UPDATE), exactly as the normal failure path does.
+    Then it runs the completion flip and returns the per-document result dict, so
+    the arq job SUCCEEDS and the run keeps advancing (CRITICAL C1).
+    """
+    timeout_msg = (
+        f"ingest_document exceeded the soft per-document budget "
+        f"of {SOFT_DOC_BUDGET_SECONDS}s (timeout self-heal)"
+    )
+    logger.warning(
+        "ingestion.document_timeout",
+        run_id=str(run_id),
+        document_id=str(document_id),
+        soft_budget_s=SOFT_DOC_BUDGET_SECONDS,
+        trace_id=trace_id,
+    )
+
+    # 1. Mark the document failed on a fresh session (the graph's was rolled back).
+    async with sessionmaker() as session:
+        document = await session.get(Document, document_id)
+        if document is not None:
+            document.status = "failed"
+            document.error_detail = timeout_msg[:2000]
+        await session.commit()
+
+    # 2. Bump docs_failed + record the failure in stats (same shape as the normal
+    #    failure path), in one atomic UPDATE.
+    async with sessionmaker() as session:
+        failed_entry = {
+            "document_id": str(document_id),
+            "stage": "timeout",
+            "message": timeout_msg[:500],
+        }
+        stats_expr = _jsonb_array_append("trace_ids", trace_id)
+        stats_expr = _jsonb_append(stats_expr, "failed_docs", failed_entry)
+        await session.execute(
+            update(IngestionRun)
+            .where(IngestionRun.id == run_id)
+            .values(docs_failed=IngestionRun.docs_failed + 1, stats=stats_expr)
+        )
+        await session.commit()
+
+    completed = await _try_complete_run(sessionmaker, run_id)
+    logger.info(
+        "ingestion.document_done",
+        run_id=str(run_id),
+        document_id=str(document_id),
+        status="failed",
+        chunks=0,
+        events=0,
+        timed_out=True,
+        run_completed=completed,
+        trace_id=trace_id,
+    )
+    return {
+        "document_id": str(document_id),
+        "status": "failed",
+        "chunk_count": 0,
+        "event_count": 0,
+        "timed_out": True,
     }
 
 
@@ -614,7 +788,15 @@ class WorkerSettings:
     ``_enqueue_event_followups``.
     """
 
-    functions = [run_source_ingestion, ingest_document]
+    # ``ingest_document`` is registered via ``arq.worker.func`` so it carries its
+    # own GENEROUS per-function ``timeout`` (the hard backstop) independent of the
+    # global ``job_timeout`` (which stays sized for the cheap fan-out). The internal
+    # soft budget inside ``ingest_document`` (SOFT_DOC_BUDGET_SECONDS) self-heals a
+    # slow doc well before this hard cap is reached — see CRITICAL C1.
+    functions = [
+        run_source_ingestion,
+        arq_func(ingest_document, timeout=_INGEST_DOC_HARD_TIMEOUT_SECONDS),
+    ]
     # TODO(P4): cron_jobs = [cron(compose_daily_briefing, hour=6, minute=0),
     #                        cron(detect_trends, minute=15),
     #                        cron(sweep_stalled_work, hour=5, minute=0),
@@ -631,6 +813,7 @@ class WorkerSettings:
 
 
 __all__ = [
+    "SOFT_DOC_BUDGET_SECONDS",
     "WorkerSettings",
     "run_source_ingestion",
     "ingest_document",

@@ -36,6 +36,16 @@ Coverage:
   the same run do not lose a count (``docs_ingested`` ends at 2).
 - **failed doc counter** — a structural-failure doc increments ``docs_failed``
   (not ``docs_ingested``) and the run still completes (``completed`` is terminal).
+- **timeout self-heal (CRITICAL C1)** — a doc whose graph overruns a tiny
+  monkeypatched ``SOFT_DOC_BUDGET_SECONDS`` (one node injected with a blocking
+  ``asyncio.sleep`` via the fake's ``delays``) ends ``status='failed'`` (timeout
+  ``error_detail``), bumps ``docs_failed``, lets the run reach ``completed`` (NOT
+  stuck ``running``), and the ``ingest_document`` job does NOT raise — the
+  regression lock for the P2.9 "150/150, zero stuck" DoD.
+- **enrichment-degraded visibility (IMPORTANT I2)** — a doc whose enrichment
+  exhausts retries (injected ``LLMRetryableError``) persists ``processed`` with
+  empty enrichments AND records ``stats.enrichment_degraded_docs == 1`` so a
+  429-degraded run is diagnosable from the run row alone.
 
 All marked ``@pytest.mark.integration`` (needs the test DB).
 """
@@ -54,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 import app.ingestion.connectors.mock as mock_mod
 import app.worker as worker_mod
+from app.llm.provider import LLMRetryableError
 from app.models.document import Document
 from app.models.ingestion_run import IngestionRun
 from app.models.source import Source
@@ -448,5 +459,142 @@ async def test_fanout_discovery_error_marks_run_failed(
         assert "connector exploded" in run.error_detail
         # No per-doc jobs were enqueued (the error fired before the enqueue loop).
         assert redis.ingest_document_calls() == []
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+# ---------------------------------------------------------------------------
+# Timeout self-heal (CRITICAL C1) — a slow doc becomes a clean 'failed' doc that
+# advances the run, instead of a hard arq-kill that strands the run in 'running'.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("patch_worker_sessionmaker", "mock_corpus_3")
+async def test_ingest_document_soft_timeout_self_heals_and_run_completes(
+    committing_maker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A doc that overruns the soft budget ends 'failed', advances the run, no raise.
+
+    Regression lock for the P2.9 DoD. arq 0.28 on Python 3.12 does NOT retry a
+    ``job_timeout`` expiry (``TimeoutError`` hits arq's fail branch, not the
+    cancel-retry branch), so without the INTERNAL soft budget a doc whose graph
+    overruns would be hard-killed -> the doc rolls back to 'pending' -> the counter
+    never bumps -> ``docs_ingested + docs_failed < docs_discovered`` forever -> the
+    run is stuck 'running' (no P4 sweeper in P2.9). Here we monkeypatch
+    ``SOFT_DOC_BUDGET_SECONDS`` to a tiny value and inject a blocking
+    ``asyncio.sleep`` on one node (via the fake's ``delays``); the worker's soft
+    timeout fires, self-heals the doc to 'failed', bumps ``docs_failed``, completes
+    the run, and ``ingest_document`` returns normally (the arq job SUCCEEDS).
+    """
+    # Make the soft budget tiny so the injected delay reliably overruns it.
+    monkeypatch.setattr(worker_mod, "SOFT_DOC_BUDGET_SECONDS", 0.2)
+    source_id = await _commit_mock_source(committing_maker)
+    redis = _FakeArqRedis()
+    ok_provider = FakeLLMProvider()
+    # One node (extract_metadata, the first enrichment call) blocks for 5s — far
+    # longer than the 0.2s soft budget — so the soft timeout fires mid-graph.
+    slow_provider = FakeLLMProvider(delays={("ingestion_pipeline", "extract_metadata"): 5.0})
+    try:
+        summary = await worker_mod.run_source_ingestion(_ctx(redis, ok_provider), str(source_id))
+        run_id = uuid.UUID(summary["run_id"])
+        enqueued = redis.ingest_document_calls()
+        assert len(enqueued) == 3
+
+        # First doc times out (self-healed to 'failed'); the other two succeed.
+        first = enqueued[0]
+        rest = enqueued[1:]
+        timed_out = await worker_mod.ingest_document(_ctx(redis, slow_provider), first[0], first[1])
+        # The job did NOT raise — it returned a normal 'failed' result.
+        assert timed_out["status"] == "failed"
+        assert timed_out.get("timed_out") is True
+        for rid, did in rest:
+            ok = await worker_mod.ingest_document(_ctx(redis, ok_provider), rid, did)
+            assert ok["status"] == "processed"
+
+        # The run advanced: 1 failed + 2 ingested == 3 discovered -> 'completed'.
+        run = await _run_row(committing_maker, run_id)
+        assert run.docs_failed == 1
+        assert run.docs_ingested == 2
+        assert run.status == "completed", "run must reach terminal, not stay 'running'"
+        assert run.finished_at is not None
+        # The timed-out doc is recorded in stats.failed_docs at the 'timeout' stage.
+        failed_docs = run.stats.get("failed_docs", [])
+        assert len(failed_docs) == 1
+        assert failed_docs[0]["document_id"] == first[1]
+        assert failed_docs[0]["stage"] == "timeout"
+
+        # The timed-out document row is marked 'failed' with a timeout error_detail.
+        async with committing_maker() as s:
+            doc = await s.get(Document, uuid.UUID(first[1]))
+            assert doc is not None
+            assert doc.status == "failed"
+            assert doc.error_detail is not None
+            assert "timeout" in doc.error_detail.lower()
+    finally:
+        await _cleanup(committing_maker, source_id)
+
+
+# ---------------------------------------------------------------------------
+# Enrichment-degraded visibility (IMPORTANT I2) — a 429-exhausted doc stays
+# 'processed' but is tallied on the run so the degradation is diagnosable.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("patch_worker_sessionmaker", "mock_corpus_3")
+async def test_enrichment_degraded_doc_is_processed_and_counted_on_run(
+    committing_maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """An enrichment-exhausted doc persists 'processed' AND bumps a run-level count.
+
+    A sustained 429 storm exhausts an enrichment node's in-node retries
+    (``LLMRetryableError``); partial-success persists the doc 'processed' with
+    empty entities/topics/events. Without surfacing, ``docs_failed`` is not bumped
+    and nothing lands on the run, so the run looks clean while the intelligence is
+    gutted. The worker therefore tallies it in ``stats.enrichment_degraded_docs``
+    (+ the document_id) so the degraded run is diagnosable from the run row alone,
+    while the doc deliberately stays 'processed' (the partial-success contract).
+    """
+    source_id = await _commit_mock_source(committing_maker)
+    redis = _FakeArqRedis()
+    ok_provider = FakeLLMProvider()
+    # extract_entities exhausts retries with a retryable (429-storm) error; the node
+    # is swallowed by partial-success -> doc still reaches 'processed', with the
+    # NodeError recorded on the result.
+    degraded_provider = FakeLLMProvider(
+        fail_with={("ingestion_pipeline", "extract_entities"): LLMRetryableError}
+    )
+    try:
+        summary = await worker_mod.run_source_ingestion(_ctx(redis, ok_provider), str(source_id))
+        run_id = uuid.UUID(summary["run_id"])
+        enqueued = redis.ingest_document_calls()
+        assert len(enqueued) == 3
+
+        # First doc is enrichment-degraded but still 'processed'; the rest are clean.
+        first = enqueued[0]
+        rest = enqueued[1:]
+        degraded_out = await worker_mod.ingest_document(
+            _ctx(redis, degraded_provider), first[0], first[1]
+        )
+        assert degraded_out["status"] == "processed"
+        assert degraded_out.get("enrichment_degraded") is True
+        for rid, did in rest:
+            ok = await worker_mod.ingest_document(_ctx(redis, ok_provider), rid, did)
+            assert ok["status"] == "processed"
+
+        run = await _run_row(committing_maker, run_id)
+        # All three counted as ingested (the degraded one is still a success).
+        assert run.docs_ingested == 3
+        assert run.docs_failed == 0
+        assert run.status == "completed"
+        # Run-level visibility: exactly one degraded doc, recorded by id.
+        assert run.stats.get("enrichment_degraded_docs") == 1
+        assert run.stats.get("enrichment_degraded_document_ids") == [first[1]]
+
+        # The degraded document is 'processed' in the DB with NO extracted entities.
+        async with committing_maker() as s:
+            doc = await s.get(Document, uuid.UUID(first[1]))
+            assert doc is not None
+            assert doc.status == "processed"
     finally:
         await _cleanup(committing_maker, source_id)

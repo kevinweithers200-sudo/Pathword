@@ -28,6 +28,20 @@ class Settings(BaseSettings):
     # The LLM backend the provider factory selects; "openai" is the only MVP value.
     llm_provider: str = "openai"
     database_url: str = ""
+    # SQLAlchemy connection-pool sizing for the shared async engine (init_engine).
+    # Sized for the WORKER, whose demand is the worst case (IMPORTANT I1): at
+    # max_jobs=8 each ingest_document holds its graph session AND the llm_calls
+    # recorder opens a SECOND concurrent session per LLM call, so peak ≈ 2*max_jobs
+    # = 16 checkouts. SQLAlchemy's defaults (pool_size=5 + max_overflow=10 = 15
+    # ceiling) sit BELOW that, so a checkout could block up to pool_timeout (30s)
+    # then raise an opaque QueuePool TimeoutError (not LLMRetryableError, so the
+    # graph's retry never sees it). pool_size=12 + max_overflow=12 = 24 clears
+    # 2*max_jobs with slack. The API process has far lower concurrency, so these
+    # worker-sized defaults are pure headroom there; both stay well under Postgres
+    # max_connections=100 (the /health route uses its own NullPool engine — not
+    # this one — so it is unaffected). Override per-process via env if ever needed.
+    db_pool_size: int = 12
+    db_max_overflow: int = 12
     redis_url: str = ""
     jwt_secret: str = ""
     app_version: str = "0.1.0"
