@@ -7,16 +7,20 @@ import structlog
 from fastapi import FastAPI
 
 from app.core.config import get_settings
+from app.core.db import dispose_engine, init_engine
+from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Configure logging on startup; clean up on shutdown."""
+    """Configure logging and the DB engine on startup; clean up on shutdown."""
     configure_logging()
+    init_engine()
     logger = structlog.get_logger(__name__)
     await logger.ainfo("app.startup", version=app.version)
     yield
+    await dispose_engine()
     await logger.ainfo("app.shutdown")
 
 
@@ -34,6 +38,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    register_exception_handlers(application)
     application.include_router(v1_router, prefix="/api/v1")
 
     return application
