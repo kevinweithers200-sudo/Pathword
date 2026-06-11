@@ -13,13 +13,18 @@ A separate ``search_client`` fixture builds the FastAPI app with:
 
 Coverage
 --------
-- Authed ``POST /search {"query": ..., "limit": 5}`` → 200 with the §7.4.4 shape:
-  ``results[]`` each with ``chunkId``, ``documentId``, ``title``, ``snippet``,
-  ``score``, ``docType``, ``publishedAt``; ``len(results) <= 5``; scores descending.
-- ``docType`` filter → every result that doc_type.
+- Authed ``POST /search {"query": ..., "topK": 5}`` → 200 with the canonical §7.4.4
+  shape: top-level ``query`` / ``tookMs`` / ``retrieval``; ``results[]`` each with
+  ``rank`` (1-based), ``chunkId``, ``documentId``, ``documentTitle``, ``docType``,
+  ``competitorName``, ``publishedAt``, ``chunkIndex``, ``excerpt``, and nested
+  ``scores`` ``{vector, fullText, fused, rerank}``; ``len(results) <= 5``; ``fused``
+  scores descending; ``rank`` is 1..n.
+- ``docType`` ARRAY filter (§7.4.4 ``filters.docType: [...]``) → every result that type.
+- At least one result resolves a real ``competitorName`` (a name, not a UUID).
 - Unauthenticated → 401 envelope.
 - Empty query → 422/400 (Pydantic validation).
-- ``limit`` clamped: ``limit=1`` → exactly 1 result.
+- ``topK`` clamped: ``topK=1`` → exactly 1 result.
+- A transient query-embedding failure (``LLMRetryableError``) → 503 envelope.
 
 All marked ``@pytest.mark.integration`` (needs the live ``pathword`` DB + a real
 OpenAI embedding call).
@@ -211,10 +216,10 @@ async def test_search_returns_200_with_correct_shape(
     search_client: httpx.AsyncClient,
     analyst_token: str,
 ) -> None:
-    """Authed POST with a relevant query → 200; results have all §7.4.4 required fields."""
+    """Authed POST with a relevant query → 200; results have the canonical §7.4.4 shape."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "embedded finance card issuing launch", "limit": 5},
+        json={"query": "embedded finance card issuing launch", "topK": 5},
         headers=_auth(analyst_token),
     )
     assert resp.status_code == 200, f"expected 200, got {resp.status_code}: {resp.text}"
@@ -234,58 +239,119 @@ async def test_search_returns_200_with_correct_shape(
     assert ret["fusion"] == "rrf"
     assert ret["rrfK"] == 60
 
-    # Result fields
+    # Result fields — the §7.4.4 contract (NOT the §10 shorthand).
     results = body["results"]
     assert isinstance(results, list)
     assert len(results) <= 5
+    assert results, "expected at least one hit for this query against the live corpus"
 
     required_fields = {
+        "rank",
         "chunkId",
         "documentId",
-        "title",
-        "snippet",
-        "score",
+        "documentTitle",
         "docType",
+        "competitorName",  # present even when null (resolved name, not a uuid)
         "publishedAt",
+        "chunkIndex",
+        "sectionPath",
+        "excerpt",
+        "scores",
     }
-    for r in results:
+    for i, r in enumerate(results, start=1):
         missing = required_fields - set(r.keys())
         assert not missing, f"result missing fields: {missing}; got keys: {list(r.keys())}"
-        # Basic type/value invariants
-        assert r["score"] > 0, "RRF score must be positive"
-        assert r["snippet"], "snippet must be non-empty"
-        assert r["title"], "title must be non-empty"
-        # UUID-parseable
+        # §10-shorthand keys must be GONE (renamed by §7.4.4).
+        assert "title" not in r and "snippet" not in r and "score" not in r, (
+            f"§10 shorthand key leaked into the §7.4.4 response: {list(r.keys())}"
+        )
+        # rank is 1-based and dense.
+        assert r["rank"] == i, f"rank not 1-based/dense: got {r['rank']} at position {i}"
+        # documentTitle / excerpt non-empty; chunkIndex an int.
+        assert r["documentTitle"], "documentTitle must be non-empty"
+        assert r["excerpt"], "excerpt must be non-empty"
+        assert isinstance(r["chunkIndex"], int)
+        # Nested scores: fused positive; vector/fullText/rerank present (may be null);
+        # at least one arm carried this chunk so not both vector AND fullText are null.
+        scores = r["scores"]
+        assert set(scores.keys()) == {"vector", "fullText", "fused", "rerank"}, (
+            f"scores keys must be exactly the §7.4.4 set; got {list(scores.keys())}"
+        )
+        assert scores["fused"] > 0, "RRF fused score must be positive"
+        assert scores["rerank"] is None, "rerank is null until P3.4"
+        assert scores["vector"] is not None or scores["fullText"] is not None, (
+            "a fused hit must carry at least one of vector / fullText"
+        )
+        # UUID-parseable ids.
         uuid.UUID(r["chunkId"])
         uuid.UUID(r["documentId"])
+        # competitorName, when set, must be a human name — never a raw UUID string.
+        if r["competitorName"] is not None:
+            with pytest.raises(ValueError):
+                uuid.UUID(r["competitorName"])
+
+
+async def test_search_resolves_a_real_competitor_name(
+    search_client: httpx.AsyncClient,
+    analyst_token: str,
+) -> None:
+    """At least one result across a few corpus-typical queries resolves a real
+    ``competitorName`` (a name string, not a UUID) via the competitors LEFT JOIN."""
+    queries = [
+        "embedded finance card issuing launch",
+        "banking regulatory charter approval",
+        "embedded lending partnerships sponsor banks",
+    ]
+    named: list[str] = []
+    for q in queries:
+        resp = await search_client.post(
+            "/api/v1/search",
+            json={"query": q, "topK": 10},
+            headers=_auth(analyst_token),
+        )
+        assert resp.status_code == 200, f"{resp.status_code}: {resp.text}"
+        for r in resp.json()["results"]:
+            name = r.get("competitorName")
+            if name:
+                # Must be a real name, not a UUID leaked through.
+                with pytest.raises(ValueError):
+                    uuid.UUID(name)
+                named.append(name)
+    assert named, (
+        "expected at least one result with a resolved competitorName across the "
+        f"probe queries {queries}; the live corpus has competitor-linked documents"
+    )
 
 
 async def test_search_results_scores_descending(
     search_client: httpx.AsyncClient,
     analyst_token: str,
 ) -> None:
-    """Results must be ordered by score descending (RRF output order)."""
+    """Results must be ordered by fused score descending (RRF output order), and
+    ``rank`` must follow that order 1..n."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "banking regulatory charter approval", "limit": 10},
+        json={"query": "banking regulatory charter approval", "topK": 10},
         headers=_auth(analyst_token),
     )
     assert resp.status_code == 200
     results = resp.json()["results"]
     if len(results) < 2:
         pytest.skip("not enough results to verify ordering")
-    scores = [r["score"] for r in results]
-    assert scores == sorted(scores, reverse=True), f"scores not descending: {scores}"
+    scores = [r["scores"]["fused"] for r in results]
+    assert scores == sorted(scores, reverse=True), f"fused scores not descending: {scores}"
+    ranks = [r["rank"] for r in results]
+    assert ranks == list(range(1, len(results) + 1)), f"rank not dense 1..n: {ranks}"
 
 
-async def test_search_limit_respected(
+async def test_search_top_k_respected(
     search_client: httpx.AsyncClient,
     analyst_token: str,
 ) -> None:
-    """``limit=1`` returns at most one result."""
+    """``topK=1`` returns at most one result."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "embedded finance partnerships", "limit": 1},
+        json={"query": "embedded finance partnerships", "topK": 1},
         headers=_auth(analyst_token),
     )
     assert resp.status_code == 200
@@ -297,13 +363,13 @@ async def test_search_doc_type_filter(
     search_client: httpx.AsyncClient,
     analyst_token: str,
 ) -> None:
-    """``filters.docType`` restricts every result to that doc_type."""
+    """§7.4.4 ARRAY ``filters.docType`` restricts every result to those doc_types."""
     resp = await search_client.post(
         "/api/v1/search",
         json={
             "query": "charter approval banking license",
-            "filters": {"docType": "regulatory_announcement"},
-            "limit": 10,
+            "filters": {"docType": ["regulatory_announcement"]},
+            "topK": 10,
         },
         headers=_auth(analyst_token),
     )
@@ -323,7 +389,7 @@ async def test_search_unauthenticated_returns_401(
     """No Authorization header → 401 with the §7.1.2 error envelope."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "embedded finance", "limit": 5},
+        json={"query": "embedded finance", "topK": 5},
     )
     assert resp.status_code == 401
     body = resp.json()
@@ -338,7 +404,7 @@ async def test_search_empty_query_returns_validation_error(
     """An empty ``query`` string → 400/422 (Pydantic min_length=1 validation)."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "", "limit": 5},
+        json={"query": "", "topK": 5},
         headers=_auth(analyst_token),
     )
     assert resp.status_code in (400, 422), (
@@ -355,7 +421,7 @@ async def test_search_took_ms_is_positive(
     """``tookMs`` must be a positive integer (actual wall-clock time, not zero)."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "digital banking mobile payments", "limit": 5},
+        json={"query": "digital banking mobile payments", "topK": 5},
         headers=_auth(analyst_token),
     )
     assert resp.status_code == 200
@@ -371,10 +437,77 @@ async def test_search_rerank_flag_accepted(
     """``rerank: true`` is accepted (P3.3 ignores it, P3.4 will honor it)."""
     resp = await search_client.post(
         "/api/v1/search",
-        json={"query": "AI fraud detection launch", "limit": 5, "rerank": True},
+        json={"query": "AI fraud detection launch", "topK": 5, "rerank": True},
         headers=_auth(analyst_token),
     )
-    # Must not 422 or 500; results shape is the same as without rerank.
+    # Must not 422 or 500; results shape is the same as without rerank, and
+    # scores.rerank stays null in P3.3.
     assert resp.status_code == 200
     body = resp.json()
     assert "results" in body
+    for r in body["results"]:
+        assert r["scores"]["rerank"] is None, "rerank stays null in P3.3"
+
+
+# ---------------------------------------------------------------------------
+# Embed-failure → 503 (the Minor review fix). Self-contained: no live corpus and
+# no real OpenAI key needed — the query embedding raises before any DB or network
+# I/O, so we stub auth + the DB session and inject a provider that fails the embed.
+# ---------------------------------------------------------------------------
+
+
+async def test_search_embed_retryable_failure_returns_503() -> None:
+    """A transient query-embedding failure (``LLMRetryableError``) → 503 envelope.
+
+    Exercises the ``LLMProviderError`` handler registered in ``app.core.errors``:
+    a retryable provider fault is transient (the client should retry), so it maps to
+    503 ``LLM_UNAVAILABLE`` rather than the generic 500. The
+    :class:`~tests.fakes.fake_provider.FakeLLMProvider` raises the injected
+    ``LLMRetryableError`` from ``embed`` for the search ``(agent, node)`` =
+    ``("search", "retrieve")``.
+    """
+    from app.api.deps import get_current_user
+    from app.llm.provider import LLMRetryableError
+    from tests.fakes.fake_provider import FakeLLMProvider
+
+    app = create_app()
+
+    failing_provider = FakeLLMProvider(
+        fail_with={("search", "retrieve"): LLMRetryableError},
+    )
+
+    async def _override_provider() -> object:
+        return failing_provider
+
+    async def _override_user() -> User:
+        # A stub authenticated analyst; bypasses token decode + DB lookup so this
+        # test needs neither a live DB nor a real token. The embed fails before the
+        # DB session is touched, so no real session is required.
+        return User(
+            email="stub-503@pathword.test",
+            password_hash="x",
+            full_name="Stub Analyst",
+            role="analyst",
+            is_active=True,
+        )
+
+    app.dependency_overrides[get_provider] = _override_provider
+    app.dependency_overrides[get_current_user] = _override_user
+
+    try:
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/search",
+                json={"query": "embedded finance card issuing launch", "topK": 5},
+                headers=_auth("stub-token-unused"),
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 503, f"expected 503, got {resp.status_code}: {resp.text}"
+    body = resp.json()
+    assert "error" in body
+    assert body["error"]["code"] == "LLM_UNAVAILABLE", body
+    # The transient message must invite a retry and never leak provider internals.
+    assert "retry" in body["error"]["message"].lower()

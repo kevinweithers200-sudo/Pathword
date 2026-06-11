@@ -81,10 +81,12 @@ class RetrievalFilters:
     ``rewrite_query`` node emits ``docTypes[]``, ``competitorNames[]`` (resolved to
     competitor ids) and ``topics[]`` (resolved to topic ids) as *arrays*, and the
     ``ResearchState.filters`` annotation is literally
-    ``{doc_types, competitor_ids, topics, date_from, date_to}``. P3.3's ``POST
-    /api/v1/search`` accepts ``filters.competitorIds[]`` / multi-valued ``docTypes``
-    too, and converts a singular UI ``docType`` into a 1-tuple — so the array shape
-    is the one true internal contract and ``/search`` adapts to it.
+    ``{doc_types, competitor_ids, topics, date_from, date_to}``. P3.3's canonical
+    ``POST /api/v1/search`` (§7.4.4) request filters are array-shaped to match —
+    ``docType[]``, ``competitorIds[]``, ``topicIds[]`` with scalar ``from``/``to``
+    dates — so the router passes the request arrays straight through as tuples with
+    NO singular→1-tuple adaptation; the array shape is the one true internal contract
+    end to end.
 
     They are :class:`tuple` (not ``list``) so instances stay hashable under
     ``frozen=True``. The SQL matches each with ``d.<col> = ANY(...)``, so a single
@@ -126,12 +128,20 @@ class RetrievalCandidate:
     #: router's concern (P3.3), not retrieval's — this field always carries the
     #: complete chunk so the rerank and citation steps see the whole passage.
     text: str
+    #: 0-based position of this chunk within its parent document
+    #: (``document_chunks.chunk_index``); surfaced as §7.4.4 ``chunkIndex``.
+    chunk_index: int
     section_path: str
     doc_type: str
     title: str
     url: str | None
     published_at: datetime
     competitor_id: uuid.UUID | None
+    #: The parent document's competitor display name (``competitors.name`` via a
+    #: LEFT JOIN on ``documents.competitor_id``); ``None`` when the document has
+    #: no associated competitor. Surfaced as §7.4.4 ``competitorName`` so /search
+    #: never leaks a raw competitor UUID.
+    competitor_name: str | None
     rrf_score: float
     vector_rank: int | None
     fts_rank: int | None
@@ -226,7 +236,9 @@ def rrf_fuse(
 # (``ix_document_chunks_embedding``) for the vector arm once the corpus is large
 # enough for the index scan to win on cost. Both arms join ``filtered_docs`` to
 # apply the identical pre-filter, fuse via FULL OUTER JOIN with RRF (k=60), and the
-# outer SELECT joins back to ``documents`` for the display fields.
+# outer SELECT joins back to ``documents`` for the display fields plus a LEFT JOIN
+# to ``competitors`` to resolve the §7.4.4 ``competitorName`` (NULL when the document
+# has no competitor) and reads ``document_chunks.chunk_index`` for ``chunkIndex``.
 # ---------------------------------------------------------------------------
 
 _HYBRID_SQL = text(
@@ -292,12 +304,14 @@ fused AS (
 SELECT fu.chunk_id,
        dc.document_id,
        dc.text,
+       dc.chunk_index,
        dc.section_path,
        d.doc_type,
        d.title,
        d.url,
        d.published_at,
        d.competitor_id,
+       c.name AS competitor_name,
        fu.rrf_score,
        fu.vector_rank,
        fu.fts_rank,
@@ -306,6 +320,9 @@ SELECT fu.chunk_id,
 FROM fused fu
 JOIN document_chunks dc ON dc.id = fu.chunk_id
 JOIN documents d ON d.id = dc.document_id
+-- LEFT JOIN so a document with no competitor still returns (competitor_name NULL);
+-- §7.4.4 surfaces the resolved name as ``competitorName`` rather than the raw uuid.
+LEFT JOIN competitors c ON c.id = d.competitor_id
 ORDER BY fu.rrf_score DESC, fu.chunk_id
 LIMIT :fused_k
 """
@@ -420,12 +437,14 @@ async def _run_hybrid(
             chunk_id=row["chunk_id"],
             document_id=row["document_id"],
             text=row["text"],
+            chunk_index=row["chunk_index"],
             section_path=row["section_path"],
             doc_type=row["doc_type"],
             title=row["title"],
             url=row["url"],
             published_at=row["published_at"],
             competitor_id=row["competitor_id"],
+            competitor_name=row["competitor_name"],
             rrf_score=float(row["rrf_score"]),
             vector_rank=row["vector_rank"],
             fts_rank=row["fts_rank"],

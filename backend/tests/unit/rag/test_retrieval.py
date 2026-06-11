@@ -266,12 +266,18 @@ def test_sql_binds_query_inputs_as_parameters_never_interpolated() -> None:
 
 
 def test_sql_selects_display_fields_for_search_rendering() -> None:
-    """The outer SELECT joins back to documents for the /search display fields."""
+    """The outer SELECT joins back to documents for the /search display fields and
+    LEFT JOINs competitors to resolve the §7.4.4 ``competitorName``."""
     sql = _sql_text()
     for field in ("dc.document_id", "dc.text", "dc.section_path", "d.doc_type", "d.title", "d.url"):
         assert field in sql, field
     assert "d.published_at" in sql
     assert "d.competitor_id" in sql
+    # §7.4.4 additions: chunk_index (chunkIndex) and the resolved competitor name.
+    assert "dc.chunk_index" in sql
+    assert "c.name AS competitor_name" in sql
+    # LEFT JOIN so a document with no competitor still returns (competitor_name NULL).
+    assert "LEFT JOIN competitors c ON c.id = d.competitor_id" in sql
 
 
 # ---------------------------------------------------------------------------
@@ -349,12 +355,14 @@ def _candidate(*, distance: float | None) -> RetrievalCandidate:
         chunk_id=uuid.uuid4(),
         document_id=uuid.uuid4(),
         text="placeholder chunk text",
+        chunk_index=0,
         section_path="Body",
         doc_type="press_release",
         title="t",
         url=None,
         published_at=datetime(2026, 1, 1),
         competitor_id=None,
+        competitor_name=None,
         rrf_score=0.1,
         vector_rank=None if distance is None else 1,
         fts_rank=1 if distance is None else None,

@@ -2,22 +2,29 @@
 
 All schemas inherit :class:`ApiModel` for camelCase wire serialization.
 
+This module is the **canonical §7.4.4 API contract** — the frontend (P5)
+generates its TypeScript types from the OpenAPI schema these models produce, so
+the field names/shapes here are letter-for-letter §7.4.4 (NOT the §10 roadmap
+shorthand, which is a non-canonical summary that §7.4.4 supersedes).
+
 Request hierarchy
 -----------------
 ``SearchRequest``
   ``query``   — the free-text question (1–500 chars; §NFR-2 query-length guard).
-  ``filters`` — optional ``SearchFilters`` with singular filter values that the
-                router converts to the array shapes expected by
-                :class:`~app.rag.retrieval.RetrievalFilters`.
-  ``limit``   — how many fused results to return (default 24; clamped to [1, 24]).
+  ``filters`` — optional ``SearchFilters`` whose multi-value keys are *arrays*
+                (``docType[]``, ``competitorIds[]``, ``topicIds[]``) with scalar
+                ``from``/``to`` dates — matching :class:`RetrievalFilters`'s shape
+                exactly, so the router passes them straight through (no adaptation).
+  ``top_k``   — how many fused results to return (``topK`` on the wire; default 24;
+                clamped to [1, 24]).
   ``rerank``  — flag accepted for forward-compat with P3.4; no-op in P3.3.
 
 Response hierarchy
 ------------------
 ``SearchResponse``
   ``query``     — echoed from the request.
-  ``results``   — list of ``SearchResult`` items, score descending.
-  ``took_ms``   — wall-clock milliseconds for the whole handler.
+  ``results``   — list of ``SearchResult`` items, fused-score descending.
+  ``took_ms``   — wall-clock milliseconds for the whole handler (``tookMs``).
   ``retrieval`` — ``RetrievalMeta`` metadata block (§7.4.4 shape).
 """
 
@@ -35,27 +42,44 @@ from app.schemas.common import ApiModel
 _MAX_QUERY_LEN = 500
 
 # Fused-result default and ceiling (mirrors FUSED_K = 24 from §6.3.2).
-_DEFAULT_LIMIT = 24
-_MAX_LIMIT = 24
+_DEFAULT_TOP_K = 24
+_MAX_TOP_K = 24
 
 
 class SearchFilters(ApiModel):
-    """Singular filter values from the ``POST /api/v1/search`` request body.
+    """Array-shaped metadata filters from the ``POST /api/v1/search`` request (§7.4.4).
 
-    These are the *single-value* filters the Search API accepts (the UI passes
-    one ``docType``, one ``competitorId``, etc.). The router converts each to a
-    1-tuple for :class:`~app.rag.retrieval.RetrievalFilters`'s array fields
-    (``doc_types=(docType,)`` when present, else ``None``).
+    §7.4.4 specifies the filter object with *array* multi-value keys and scalar
+    dates::
 
-    Using singular names here (``docType`` not ``docTypes``) matches §7.4.4's
-    request shape exactly.
+        "filters": {
+          "docType": ["press_release", "news_article"],
+          "competitorIds": ["7c9e..."],
+          "topicIds": ["3d6f..."],
+          "from": "2026-01-01T00:00:00Z",
+          "to":   "2026-06-10T00:00:00Z"
+        }
+
+    These map 1:1 onto :class:`~app.rag.retrieval.RetrievalFilters` (which is itself
+    array-shaped: ``doc_types`` / ``competitor_ids`` / ``topic_ids`` tuples + scalar
+    ``date_from`` / ``date_to``), so the router converts each list to a tuple and
+    passes it straight through — **no** singular→1-tuple adaptation. ``None`` (key
+    omitted) disables that filter; an explicit empty list is treated as "no filter"
+    by the router (it never binds ``= ANY('{}')``, which would starve both arms).
+
+    Wire (camelCase) ↔ python (snake_case): ``docType`` ↔ ``doc_type``,
+    ``competitorIds`` ↔ ``competitor_ids``, ``topicIds`` ↔ ``topic_ids``,
+    ``from`` ↔ ``date_from`` (``from`` is a Python keyword, so the field is named
+    ``date_from`` with an explicit ``alias="from"``), ``to`` ↔ ``date_to``.
     """
 
-    doc_type: str | None = Field(default=None, alias="docType")
-    competitor_id: uuid.UUID | None = Field(default=None, alias="competitorId")
-    topic_id: uuid.UUID | None = Field(default=None, alias="topicId")
-    date_from: datetime | None = Field(default=None, alias="dateFrom")
-    date_to: datetime | None = Field(default=None, alias="dateTo")
+    doc_type: list[str] | None = None
+    competitor_ids: list[uuid.UUID] | None = None
+    topic_ids: list[uuid.UUID] | None = None
+    # ``from`` is a reserved Python keyword; bind the §7.4.4 ``from``/``to`` wire keys
+    # explicitly. (``to`` is not reserved, but we alias it too for symmetry/clarity.)
+    date_from: datetime | None = Field(default=None, alias="from")
+    date_to: datetime | None = Field(default=None, alias="to")
 
 
 class SearchRequest(ApiModel):
@@ -63,49 +87,75 @@ class SearchRequest(ApiModel):
 
     ``query`` must be between 1 and 500 characters (the empty-query case is
     rejected at the schema level with a 422; the router enforces no further
-    trimming). ``limit`` defaults to ``FUSED_K=24`` and is clamped to [1, 24]
+    trimming). ``topK`` defaults to ``FUSED_K=24`` and is clamped to [1, 24]
     rather than rejected — the frontend should never need to send >24.
 
     ``rerank`` is accepted for forward-compat with P3.4 (the gpt-5-mini reranker
     step). P3.3 accepts the flag and records it but does NOT rerank — the fused
-    RRF results are returned as-is. P3.4 will honor the flag.
+    RRF results are returned as-is, and ``scores.rerank`` stays ``null``. P3.4
+    will honor the flag.
     """
 
     query: Annotated[str, Field(min_length=1, max_length=_MAX_QUERY_LEN)]
     filters: SearchFilters | None = None
-    limit: Annotated[int, Field(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT
+    top_k: Annotated[int, Field(ge=1, le=_MAX_TOP_K)] = _DEFAULT_TOP_K
     # TODO(P3.4): when rerank=True, pass candidates through the gpt-5-mini
     # reranker and surface scores.rerank in each SearchResult.
     rerank: bool = False
 
 
-class SearchResult(ApiModel):
-    """One retrieval hit in the ``POST /api/v1/search`` response (§7.4.4).
+class SearchScores(ApiModel):
+    """Per-arm + fused (+ rerank) scoring breakdown for one hit (§7.4.4 ``scores``).
 
     Field mapping from :class:`~app.rag.retrieval.RetrievalCandidate`:
 
-    ``chunk_id``    ← ``candidate.chunk_id``
-    ``document_id`` ← ``candidate.document_id``
-    ``title``       ← ``candidate.title``
-    ``snippet``     ← ``candidate.text[:240]`` + ellipsis (router truncates)
-    ``score``       ← ``candidate.rrf_score``
-    ``doc_type``    ← ``candidate.doc_type``
-    ``published_at``← ``candidate.published_at``
-    ``section_path``← ``candidate.section_path`` (optional display field)
-    ``url``         ← ``candidate.url`` (optional; may be None)
-    ``competitor_id``← ``candidate.competitor_id`` (optional)
+    ``vector``    ← ``candidate.vector_score`` (cosine similarity ``1 - distance``;
+                    ``None`` for an FTS-only hit that never entered the vector arm).
+    ``full_text`` ← ``candidate.fts_rank_score`` (``ts_rank_cd``; ``None`` for a
+                    vector-only hit).
+    ``fused``     ← ``candidate.rrf_score`` (raw RRF score, ``Σ 1/(60+rank)``).
+    ``rerank``    ← ``None`` until P3.4 wires the gpt-5-mini reranker.
     """
 
+    vector: float | None = None
+    full_text: float | None = None
+    fused: float
+    rerank: float | None = None
+
+
+class SearchResult(ApiModel):
+    """One retrieval hit in the ``POST /api/v1/search`` response (§7.4.4).
+
+    Field mapping from :class:`~app.rag.retrieval.RetrievalCandidate` (the router
+    builds these):
+
+    ``rank``            ← 1-based position in the fused-ordered results.
+    ``chunk_id``        ← ``candidate.chunk_id``
+    ``document_id``     ← ``candidate.document_id``
+    ``document_title``  ← ``candidate.title`` (``documentTitle`` on the wire)
+    ``doc_type``        ← ``candidate.doc_type``
+    ``competitor_name`` ← ``candidate.competitor_name`` (resolved name, NOT a uuid;
+                          ``None`` when the document has no competitor)
+    ``published_at``    ← ``candidate.published_at``
+    ``chunk_index``     ← ``candidate.chunk_index``
+    ``section_path``    ← ``candidate.section_path`` (``None`` when empty)
+    ``excerpt``         ← ``candidate.text[:240]`` + ellipsis (router truncates)
+    ``scores``          ← :class:`SearchScores` built from the candidate's arm scores
+    ``url``             ← ``candidate.url`` (optional; may be ``None``)
+    """
+
+    rank: int
     chunk_id: uuid.UUID
     document_id: uuid.UUID
-    title: str
-    snippet: str
-    score: float
+    document_title: str
     doc_type: str
+    competitor_name: str | None = None
     published_at: datetime
+    chunk_index: int
     section_path: str | None = None
+    excerpt: str
+    scores: SearchScores
     url: str | None = None
-    competitor_id: uuid.UUID | None = None
 
 
 class RetrievalMeta(ApiModel):
