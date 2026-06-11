@@ -17,9 +17,7 @@ from app.models.base import Base, TimestampMixin, event_type_enum, uuid_pk
 class Event(TimestampMixin, Base):
     __tablename__ = "events"
     __table_args__ = (
-        CheckConstraint(
-            "confidence >= 0 AND confidence <= 1", name="ck_events_confidence"
-        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_events_confidence"),
         Index("ix_events_event_type_event_date", "event_type", text("event_date DESC")),
         Index(
             "ix_events_competitor_id_event_date",

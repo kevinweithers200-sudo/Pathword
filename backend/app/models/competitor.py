@@ -26,6 +26,4 @@ class Competitor(TimestampMixin, Base):
     aliases: Mapped[list[str]] = mapped_column(
         ARRAY(Text()), nullable=False, server_default=text("'{}'")
     )
-    is_tracked: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("true")
-    )
+    is_tracked: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))

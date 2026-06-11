@@ -447,9 +447,7 @@ def _execute_each(sql_block: str) -> None:
         stripped = statement.strip()
         # Skip blanks and comment-only fragments.
         lines = [
-            ln
-            for ln in stripped.splitlines()
-            if ln.strip() and not ln.strip().startswith("--")
+            ln for ln in stripped.splitlines() if ln.strip() and not ln.strip().startswith("--")
         ]
         if not lines:
             continue

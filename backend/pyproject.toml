@@ -36,6 +36,11 @@ package = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Share one session-scoped event loop across all async fixtures and tests so the
+# session-scoped engine and per-test connections live on the same loop — asyncpg
+# connections are loop-affine (pytest-asyncio 1.x).
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 markers = [
     "integration: requires docker compose postgres+redis",
     "evals: real-LLM quality gates",

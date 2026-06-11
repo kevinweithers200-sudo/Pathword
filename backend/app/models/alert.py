@@ -20,9 +20,7 @@ from app.models.base import (
 class Alert(TimestampMixin, Base):
     __tablename__ = "alerts"
     __table_args__ = (
-        CheckConstraint(
-            "event_id IS NOT NULL OR trend_id IS NOT NULL", name="ck_alerts_trigger"
-        ),
+        CheckConstraint("event_id IS NOT NULL OR trend_id IS NOT NULL", name="ck_alerts_trigger"),
         Index(
             "ix_alerts_status_severity_created_at",
             "status",

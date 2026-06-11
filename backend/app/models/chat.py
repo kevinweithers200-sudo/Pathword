@@ -25,9 +25,7 @@ class ChatSession(TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    title: Mapped[str] = mapped_column(
-        nullable=False, server_default=text("'New conversation'")
-    )
+    title: Mapped[str] = mapped_column(nullable=False, server_default=text("'New conversation'"))
     langgraph_thread_id: Mapped[str] = mapped_column(nullable=False)
 
 

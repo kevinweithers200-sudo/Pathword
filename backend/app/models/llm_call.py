@@ -23,15 +23,11 @@ class LLMCall(TimestampMixin, Base):
     agent: Mapped[str] = mapped_column(nullable=False)
     node: Mapped[str] = mapped_column(nullable=False)
     model: Mapped[str] = mapped_column(nullable=False)
-    prompt_tokens: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     completion_tokens: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
     cost_usd: Mapped[Decimal] = mapped_column(
         Numeric(10, 6), nullable=False, server_default=text("0")
     )
-    latency_ms: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))

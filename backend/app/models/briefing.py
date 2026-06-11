@@ -16,9 +16,7 @@ from app.models.base import Base, TimestampMixin, user_role_enum, uuid_pk
 class Briefing(TimestampMixin, Base):
     __tablename__ = "briefings"
     __table_args__ = (
-        UniqueConstraint(
-            "briefing_date", "persona", name="uq_briefings_briefing_date_persona"
-        ),
+        UniqueConstraint("briefing_date", "persona", name="uq_briefings_briefing_date_persona"),
         CheckConstraint(
             "persona = ANY (ARRAY['analyst','product_manager','executive']::user_role[])",
             name="ck_briefings_persona",

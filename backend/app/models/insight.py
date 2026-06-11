@@ -22,9 +22,7 @@ from app.models.base import (
 class Insight(TimestampMixin, Base):
     __tablename__ = "insights"
     __table_args__ = (
-        CheckConstraint(
-            "confidence >= 0 AND confidence <= 1", name="ck_insights_confidence"
-        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_insights_confidence"),
         Index(
             "ix_insights_insight_type_created_at",
             "insight_type",

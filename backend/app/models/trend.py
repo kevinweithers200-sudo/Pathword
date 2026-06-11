@@ -49,9 +49,7 @@ class Trend(TimestampMixin, Base):
         trend_status_enum, nullable=False, server_default=text("'emerging'")
     )
     z_score: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
-    doc_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    doc_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     window_start: Mapped[date] = mapped_column(Date, nullable=False)
     window_end: Mapped[date] = mapped_column(Date, nullable=False)
     first_detected_at: Mapped[datetime] = mapped_column(

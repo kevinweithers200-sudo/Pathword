@@ -47,9 +47,7 @@ async def _check_db_and_migrations(database_url: str) -> tuple[str, str | None, 
 
                 # Read all applied revisions
                 try:
-                    result = await conn.execute(
-                        text("SELECT version_num FROM alembic_version")
-                    )
+                    result = await conn.execute(text("SELECT version_num FROM alembic_version"))
                     applied_revs = {row[0] for row in result.fetchall()}
                 except Exception:  # noqa: BLE001
                     # Table absent — treat as no migrations applied
@@ -134,17 +132,11 @@ async def health(settings: Settings = Depends(get_settings)) -> JSONResponse:  #
     Response schema (exact):
         {"status":"ok","db":"ok","redis":"ok","migrations":"current","version":"0.1.0"}
     """
-    db_status, db_err, migrations_status = await _check_db_and_migrations(
-        settings.database_url
-    )
+    db_status, db_err, migrations_status = await _check_db_and_migrations(settings.database_url)
     redis_status, redis_err = await _check_redis(settings.redis_url)
 
     # Determine overall status
-    is_degraded = (
-        db_status != "ok"
-        or redis_status != "ok"
-        or migrations_status == "behind"
-    )
+    is_degraded = db_status != "ok" or redis_status != "ok" or migrations_status == "behind"
     overall = "degraded" if is_degraded else "ok"
     http_status = 503 if is_degraded else 200
 

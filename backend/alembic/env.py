@@ -48,9 +48,7 @@ _CHECKPOINTER_TABLES = {
 def _database_url() -> str:
     url = os.getenv("DATABASE_URL") or get_settings().database_url
     if not url:
-        raise RuntimeError(
-            "No database URL: set DATABASE_URL or Settings.database_url"
-        )
+        raise RuntimeError("No database URL: set DATABASE_URL or Settings.database_url")
     return url
 
 

@@ -51,9 +51,7 @@ async def login(body: LoginRequest, session: DbSession) -> TokenPairResponse:
     if user is None:
         # Equalize latency for unknown emails (constant-time-ish; §7).
         # Run bcrypt (~200 ms CPU) in a thread so the event loop stays free.
-        await anyio.to_thread.run_sync(
-            lambda: verify_password(body.password, _DUMMY_HASH)
-        )
+        await anyio.to_thread.run_sync(lambda: verify_password(body.password, _DUMMY_HASH))
         raise ApiError(
             AUTH_INVALID_CREDENTIALS,
             "Invalid email or password.",

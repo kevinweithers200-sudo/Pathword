@@ -81,13 +81,9 @@ class Document(TimestampMixin, Base):
     published_at: Mapped[datetime] = mapped_column(nullable=False)
     raw_text: Mapped[str] = mapped_column(nullable=False)
     summary: Mapped[str | None] = mapped_column(nullable=True)
-    language: Mapped[str] = mapped_column(
-        String(8), nullable=False, server_default=text("'en'")
-    )
+    language: Mapped[str] = mapped_column(String(8), nullable=False, server_default=text("'en'"))
     content_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)
-    version: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("1")
-    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     supersedes_document_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documents.id"), nullable=True
     )

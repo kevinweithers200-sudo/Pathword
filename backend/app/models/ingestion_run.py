@@ -30,19 +30,11 @@ class IngestionRun(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(
         run_status_enum, nullable=False, server_default=text("'running'")
     )
-    started_at: Mapped[datetime] = mapped_column(
-        nullable=False, server_default=text("now()")
-    )
+    started_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
     finished_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    docs_discovered: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
-    docs_ingested: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
-    docs_failed: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    docs_discovered: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    docs_ingested: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    docs_failed: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     error_detail: Mapped[str | None] = mapped_column(nullable=True)
     stats: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'")

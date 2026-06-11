@@ -21,13 +21,9 @@ class Source(TimestampMixin, Base):
     source_type: Mapped[str] = mapped_column(
         source_type_enum, nullable=False, server_default=text("'mock'")
     )
-    source_key: Mapped[str] = mapped_column(
-        nullable=False, server_default=text("'mock'")
-    )
+    source_key: Mapped[str] = mapped_column(nullable=False, server_default=text("'mock'"))
     base_url: Mapped[str | None] = mapped_column(nullable=True)
     config: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'")
     )
-    is_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("true")
-    )
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))

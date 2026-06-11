@@ -61,6 +61,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     slugs = [t["slug"] for t in TOPICS]
     topics = table("topics", sa_column("slug", Text))
-    op.execute(
-        topics.delete().where(topics.c.slug.in_(slugs))
-    )
+    op.execute(topics.delete().where(topics.c.slug.in_(slugs)))

@@ -34,9 +34,7 @@ class Topic(TimestampMixin, Base):
 class DocumentTopic(TimestampMixin, Base):
     __tablename__ = "document_topics"
     __table_args__ = (
-        UniqueConstraint(
-            "document_id", "topic_id", name="uq_document_topics_document_id_topic_id"
-        ),
+        UniqueConstraint("document_id", "topic_id", name="uq_document_topics_document_id_topic_id"),
         CheckConstraint(
             "confidence >= 0 AND confidence <= 1",
             name="ck_document_topics_confidence",

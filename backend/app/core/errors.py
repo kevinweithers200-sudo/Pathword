@@ -84,8 +84,7 @@ async def _validation_error_handler(
 ) -> JSONResponse:
     """Map Pydantic body/query validation failures to a 400 envelope (§7.1.2)."""
     fields = [
-        {"loc": list(err.get("loc", [])), "message": err.get("msg", "")}
-        for err in exc.errors()
+        {"loc": list(err.get("loc", [])), "message": err.get("msg", "")} for err in exc.errors()
     ]
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,

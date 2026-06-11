@@ -47,6 +47,4 @@ class ExtractedEntity(TimestampMixin, Base):
         ForeignKey("competitors.id", ondelete="SET NULL"), nullable=True
     )
     confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3), nullable=False)
-    mention_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("1")
-    )
+    mention_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))

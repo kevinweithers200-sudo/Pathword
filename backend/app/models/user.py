@@ -23,7 +23,5 @@ class User(TimestampMixin, Base):
     role: Mapped[str] = mapped_column(
         user_role_enum, nullable=False, server_default=text("'analyst'")
     )
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("true")
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     last_login_at: Mapped[datetime | None] = mapped_column(nullable=True)

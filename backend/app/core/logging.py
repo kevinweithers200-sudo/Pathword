@@ -32,10 +32,7 @@ def _redact_and_truncate(
     event_dict: EventDict,
 ) -> EventDict:
     """Drop sensitive keys (substring/suffix match) and truncate long string values."""
-    keys_to_delete = [
-        k for k in event_dict
-        if any(sub in k.lower() for sub in _REDACT_SUBSTRINGS)
-    ]
+    keys_to_delete = [k for k in event_dict if any(sub in k.lower() for sub in _REDACT_SUBSTRINGS)]
     for key in keys_to_delete:
         del event_dict[key]
 

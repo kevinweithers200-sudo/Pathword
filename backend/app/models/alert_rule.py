@@ -15,9 +15,7 @@ from app.models.base import Base, TimestampMixin, severity_level_enum, uuid_pk
 class AlertRule(TimestampMixin, Base):
     __tablename__ = "alert_rules"
     __table_args__ = (
-        UniqueConstraint(
-            "created_by", "name", name="uq_alert_rules_created_by_name"
-        ),
+        UniqueConstraint("created_by", "name", name="uq_alert_rules_created_by_name"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -30,6 +28,4 @@ class AlertRule(TimestampMixin, Base):
     min_severity: Mapped[str] = mapped_column(
         severity_level_enum, nullable=False, server_default=text("'low'")
     )
-    is_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("true")
-    )
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))

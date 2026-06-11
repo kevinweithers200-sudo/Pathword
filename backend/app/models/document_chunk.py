@@ -65,6 +65,4 @@ class DocumentChunk(TimestampMixin, Base):
         Computed("to_tsvector('english', text)", persisted=True),
         nullable=True,
     )
-    section_path: Mapped[str] = mapped_column(
-        nullable=False, server_default=sa_text("''")
-    )
+    section_path: Mapped[str] = mapped_column(nullable=False, server_default=sa_text("''"))
