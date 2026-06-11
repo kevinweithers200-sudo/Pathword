@@ -16,16 +16,21 @@ genuine async I/O.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
-from datetime import datetime
+from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from app.core.logging import get_logger
 from app.ingestion.connectors.base import RawDocument, SourceConnector
 from app.schemas.mock_document import MockDocument
 
+logger = get_logger(__name__)
+
 # Resolve default mock directory relative to the repo root:
 # this file lives at  backend/app/ingestion/connectors/mock.py
-# repo root is        ../../../../           (4 parents up)
+# depth: connectors/ → ingestion/ → app/ → backend/ → repo root  (4 parents up)
 _DEFAULT_MOCK_DIR: Path = Path(__file__).resolve().parents[4] / "data" / "mock"
 
 _EXCLUDED_FILES: frozenset[str] = frozenset({"manifest.json", "GROUND_TRUTH.json"})
@@ -47,7 +52,7 @@ class MockSourceConnector(SourceConnector):
     def __init__(self, mock_dir: Path | None = None) -> None:
         self._mock_dir: Path = mock_dir if mock_dir is not None else _DEFAULT_MOCK_DIR
 
-    async def fetch(self, since: datetime | None) -> AsyncIterator[RawDocument]:  # type: ignore[override]
+    async def fetch(self, since: datetime | None) -> AsyncGenerator[RawDocument, None]:
         """Yield all mock documents in ascending ``(published_at, external_id)`` order.
 
         Args:
@@ -59,6 +64,12 @@ class MockSourceConnector(SourceConnector):
             :class:`RawDocument` with ``is_synthetic=True`` and
             ``external_id`` mapped from the on-disk ``id`` field.
         """
+        # Normalize since: watermarks read from the DB may arrive as naive-UTC;
+        # treat any naive datetime as UTC so comparisons with aware published_at
+        # values don't raise TypeError.
+        if since is not None and since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
+
         json_files = [
             p
             for p in self._mock_dir.glob("*.json")
@@ -67,8 +78,16 @@ class MockSourceConnector(SourceConnector):
 
         docs: list[RawDocument] = []
         for path in json_files:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            mock_doc = MockDocument.model_validate(raw)
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                mock_doc = MockDocument.model_validate(raw)
+            except (json.JSONDecodeError, ValidationError, OSError) as exc:
+                logger.warning(
+                    "mock_connector.skip_bad_record",
+                    filename=path.name,
+                    error=str(exc),
+                )
+                continue
             doc = RawDocument(
                 external_id=mock_doc.id,
                 doc_type=mock_doc.doc_type,

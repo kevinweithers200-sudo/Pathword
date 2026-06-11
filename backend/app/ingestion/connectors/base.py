@@ -21,11 +21,11 @@ Contract:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from datetime import datetime
 from typing import ClassVar, Literal
 
-from pydantic import AnyUrl, BaseModel
+from pydantic import AnyUrl, AwareDatetime, BaseModel
 
 # ---------------------------------------------------------------------------
 # Shared type alias (mirrors mock_document._DOC_TYPES for re-use)
@@ -53,7 +53,8 @@ class RawDocument(BaseModel):
     normalisation, not URL validation — but since ``MockDocument`` already
     parses with ``AnyUrl`` we preserve the same type to avoid a lossy
     round-trip through ``str``.  Real connectors that produce plain string
-    URLs should cast with ``AnyUrl(url)`` on construction.
+    URLs can pass a ``str`` directly — Pydantic coerces it to ``AnyUrl``
+    automatically; no explicit ``AnyUrl(url)`` cast is needed.
 
     ``is_synthetic`` defaults to ``False``; ``MockSourceConnector`` explicitly
     sets it to ``True`` for every mock record.
@@ -74,8 +75,10 @@ class RawDocument(BaseModel):
     url: AnyUrl
     """Canonical URL of the original document."""
 
-    published_at: datetime
-    """Publication timestamp — **must be UTC-aware or naive-UTC**."""
+    published_at: AwareDatetime
+    """Publication timestamp — **must be timezone-aware** (UTC required).
+    ``AwareDatetime`` is Pydantic's built-in type that rejects naive datetimes
+    at validation time, preventing naive/aware comparison crashes downstream."""
 
     competitor_name: str | None = None
     """Canonical competitor name, or ``None`` when the document is not
@@ -117,7 +120,7 @@ class SourceConnector(ABC):
     ``source_key`` column in the ``sources`` table."""
 
     @abstractmethod
-    async def fetch(self, since: datetime | None) -> AsyncIterator[RawDocument]:
+    async def fetch(self, since: datetime | None) -> AsyncGenerator[RawDocument, None]:
         """Yield :class:`RawDocument` instances from this source.
 
         Args:
