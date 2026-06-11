@@ -49,6 +49,31 @@ from sqlalchemy.ext.asyncio import (
 from app.core.db import get_db_session
 from app.main import create_app
 
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Deselect ``@pytest.mark.evals`` tests unless explicitly requested (§12.4).
+
+    The RAG eval (``tests/evals/test_rag_eval.py``) hits the real OpenAI API and
+    costs real money, so — like a CI-only job — it must NOT run in the default
+    ``uv run pytest`` gate. It runs ONLY when the marker is explicitly selected with
+    ``-m evals`` (or any ``-m`` expression that names ``evals``). This keeps the
+    normal suite fast, key-less, and free, while the ``evals`` marker stays the one
+    switch that turns the live gate on (mirroring §12.4's intent that the marker
+    handles deselection). ``@pytest.mark.integration`` is intentionally left ON by
+    default — those run against the local compose stack at no LLM cost.
+    """
+    marker_expr = config.getoption("-m", default="") or ""
+    if "evals" in marker_expr:
+        return  # explicit opt-in — let them run.
+    skip_evals = pytest.mark.skip(reason="eval suite (real OpenAI spend); run with -m evals")
+    for item in items:
+        # Match the actual ``@pytest.mark.evals`` marker, NOT the path-derived
+        # ``evals`` keyword (the ``tests/unit/evals/`` package name would otherwise
+        # match its own — free, key-less — pure-logic unit tests).
+        if item.get_closest_marker("evals") is not None:
+            item.add_marker(skip_evals)
+
+
 # backend/ — the directory that contains ``alembic.ini`` and ``app``.
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 
