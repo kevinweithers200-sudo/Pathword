@@ -75,12 +75,14 @@ if TYPE_CHECKING:
 EVAL_USER_EMAIL = "eval@pathword.local"
 EVAL_USER_ROLE = "analyst"
 
-# Judge reasoning budget: "medium" — the per-citation precision verdict is a nuanced
-# entailment call that under-reasons (and varies run-to-run) at "low"; "medium" trades
-# a little cost for a more accurate, more consistent judge. Determinism comes from
-# reasoning_effort + strict structured output, not temperature (the provider omits
-# temperature on reasoning models — "temperature 0" per §12.4.2).
-JUDGE_REASONING_EFFORT = "medium"
+# Judge reasoning budget: "low" keeps the gpt-5 judge fast enough for a full 50-Q run
+# in minutes (the §12.4.4 CI cadence). "medium" is more accurate on the nuanced
+# per-citation precision verdict but ~3-5x slower per call (a full run stretched past
+# an hour), so it is impractical here; the residual citation-precision judge variance
+# at "low" is a documented limitation (see docs/eval-history.md). Determinism comes
+# from reasoning_effort + strict structured output, not temperature (the provider
+# omits temperature on reasoning models — "temperature 0" per §12.4.2).
+JUDGE_REASONING_EFFORT = "low"
 # Token ceiling for a judge call — a handful of short per-claim/per-citation verdicts.
 JUDGE_MAX_TOKENS = 4000
 # Judge calls retry transient provider errors (a gpt-5 reasoning judge occasionally
