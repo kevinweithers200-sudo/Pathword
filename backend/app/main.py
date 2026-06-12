@@ -9,7 +9,7 @@ from arq.connections import ArqRedis, RedisSettings
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import get_settings
+from app.core.config import ensure_strong_secrets, get_settings
 from app.core.db import dispose_engine, get_sessionmaker, init_engine
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -41,6 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     saver could not be created; the chat route then surfaces its own 500 error.
     """
     configure_logging()
+    # §13.6: refuse to boot with a weak signing secret (clear, actionable error).
+    ensure_strong_secrets(get_settings())
     init_engine()
     logger = structlog.get_logger(__name__)
 

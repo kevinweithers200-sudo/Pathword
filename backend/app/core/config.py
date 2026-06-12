@@ -74,3 +74,24 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+# §13.6 security pass: the HS256 signing secret must be long enough that brute
+# force is infeasible. Enforced at startup (not at Settings construction, so the
+# test harness and tooling can still import the app with a weak/empty secret).
+MIN_JWT_SECRET_LENGTH = 32
+
+
+def ensure_strong_secrets(settings: Settings) -> None:
+    """Fail fast at boot if ``JWT_SECRET`` is too weak (§13.1/§13.6).
+
+    Raises:
+        RuntimeError: with a clear, actionable message if ``JWT_SECRET`` is
+            shorter than :data:`MIN_JWT_SECRET_LENGTH` characters.
+    """
+    if len(settings.jwt_secret) < MIN_JWT_SECRET_LENGTH:
+        raise RuntimeError(
+            f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} characters "
+            f"(got {len(settings.jwt_secret)}). Set a strong JWT_SECRET in .env "
+            "before starting the API."
+        )

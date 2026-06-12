@@ -88,6 +88,21 @@ async def get_arq_pool(request: Request) -> ArqRedis:
 ArqPool = Annotated[ArqRedis, Depends(get_arq_pool)]
 
 
+async def get_optional_redis(request: Request) -> ArqRedis | None:
+    """The Redis pool if available, else ``None`` (non-raising variant of
+    :func:`get_arq_pool`).
+
+    Used by best-effort features (e.g. login rate limiting, §13.6) that should
+    degrade gracefully — and stay testable — when Redis is not wired (the minimal
+    test harness leaves ``app.state.arq_pool`` unset). Tests override this with a
+    fake to exercise the rate-limit path.
+    """
+    return getattr(request.app.state, "arq_pool", None)
+
+
+OptionalRedis = Annotated[ArqRedis | None, Depends(get_optional_redis)]
+
+
 def require_roles(*roles: str) -> Callable[[User], Awaitable[User]]:
     """Build a dependency that allows only the given roles (§7.2.2).
 
