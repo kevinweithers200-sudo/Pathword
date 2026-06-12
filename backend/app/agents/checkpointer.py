@@ -37,6 +37,8 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
@@ -73,19 +75,43 @@ def _psycopg_dsn(database_url: str | None = None) -> str:
 @asynccontextmanager
 async def checkpointer_cm(
     database_url: str | None = None,
+    *,
+    pool_size: int | None = None,
 ) -> AsyncIterator[AsyncPostgresSaver]:
-    """Async-context-manager yielding a connected :class:`AsyncPostgresSaver`.
+    """Async-context-manager yielding a **pool-backed** :class:`AsyncPostgresSaver`.
 
-    Opens a psycopg connection to the pathword DB for the lifetime of the context
-    and yields the saver bound to it. The caller compiles the research graph with
-    this saver and runs the turn inside the ``async with`` so the connection
-    outlives the run. Does **not** call ``setup()`` — that is
-    :func:`ensure_checkpointer_setup`'s job (run once at startup), so a per-turn
-    open stays cheap.
+    Opens a psycopg :class:`AsyncConnectionPool` (max ``pool_size`` connections,
+    defaulting to ``Settings.checkpointer_pool_size``) for the lifetime of the
+    context and yields the saver bound to it. The saver checks a connection out of
+    the pool per operation and returns it, so concurrent chat turns no longer
+    serialize through — nor fail over — a single shared connection (the prior
+    behaviour, the §4.2 hardening this replaces). Every pooled connection is opened
+    ``autocommit=True`` with the ``dict_row`` factory, exactly as
+    :meth:`AsyncPostgresSaver.from_conn_string` configures its single connection
+    (the saver requires both).
+
+    Does **not** call ``setup()`` — that is :func:`ensure_checkpointer_setup`'s job
+    (run once at startup), so opening the pool stays cheap. The pool is closed when
+    the context exits (process shutdown, via the app lifespan's ``AsyncExitStack``).
     """
     dsn = _psycopg_dsn(database_url)
-    async with AsyncPostgresSaver.from_conn_string(dsn) as saver:
-        yield saver
+    max_size = pool_size if pool_size is not None else get_settings().checkpointer_pool_size
+    pool = AsyncConnectionPool(
+        conninfo=dsn,
+        min_size=1,
+        max_size=max(1, max_size),
+        open=False,
+        # The saver demands autocommit + dict_row on every connection it uses.
+        kwargs={"autocommit": True, "row_factory": dict_row},
+    )
+    await pool.open(wait=True)
+    try:
+        # The pool's connections use ``dict_row`` (set via ``kwargs`` above), but that
+        # is a runtime arg the type system can't see, so the pool reads as the default
+        # tuple-row type — hence the ignore. The saver requires dict rows, which it gets.
+        yield AsyncPostgresSaver(pool)  # type: ignore[arg-type]
+    finally:
+        await pool.close()
 
 
 async def ensure_checkpointer_setup(database_url: str | None = None) -> None:

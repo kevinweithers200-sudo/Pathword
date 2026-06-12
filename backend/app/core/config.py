@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = ""
 
+    # Max psycopg connections in the research_agent's checkpointer pool (§4.2). The
+    # pool replaces the single shared saver connection so concurrent chat turns no
+    # longer serialize through (or fail over) one connection.
+    checkpointer_pool_size: int = 8
+
     @property
     def cors_origins_list(self) -> list[str]:
         """The parsed, de-blanked list of allowed CORS origins."""

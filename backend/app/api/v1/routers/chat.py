@@ -99,12 +99,9 @@ async def get_checkpointer(request: Request) -> BaseCheckpointSaver:
     explicit-misconfiguration surface the ``get_provider`` dependency uses. Tests
     override this with a ``MemorySaver``.
 
-    Concurrency: the process shares ONE ``AsyncPostgresSaver`` connection. Concurrent
-    chat turns are lock-serialized by the saver (it guards every DB op with an internal
-    ``asyncio.Lock``), so this is SAFE — concurrent turns never corrupt checkpoint
-    state — but they contend on (and serialize through) that single connection, which is
-    also a single point of failure. A pooled saver is a Phase 6 production-hardening
-    follow-up; do not add pooling here.
+    Concurrency: the saver is backed by a psycopg ``AsyncConnectionPool`` (opened in
+    the lifespan), so concurrent chat turns each check out their own pooled connection
+    rather than serializing through — or failing over — one shared connection.
     """
     checkpointer: BaseCheckpointSaver | None = getattr(request.app.state, "checkpointer", None)
     if checkpointer is None:

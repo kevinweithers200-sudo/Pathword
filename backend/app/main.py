@@ -76,10 +76,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # boot without the stack must not crash the API (the chat route surfaces its own
     # error if the saver is absent). The AsyncExitStack closes the saver on shutdown.
     #
-    # Concurrency: this is ONE shared saver connection for the whole process. The
-    # AsyncPostgresSaver serializes every DB op under an internal asyncio.Lock, so
-    # concurrent chat turns are safe (no state corruption) but contend on this single
-    # connection + single point of failure. A pooled saver is a Phase 6 hardening task.
+    # Concurrency: the saver is backed by a psycopg AsyncConnectionPool
+    # (``checkpointer_pool_size``), so concurrent chat turns each check out their own
+    # pooled connection — no single-connection contention or single point of failure
+    # (the Phase-6 hardening; the pool is closed by the AsyncExitStack on shutdown).
     app.state.checkpointer = None
     stack = AsyncExitStack()
     if get_settings().database_url:

@@ -4671,6 +4671,21 @@ below.
   through; the live-Langfuse path (starting the `langfuse` service + seeing traces) is left as a
   config step — the platform is fully functional with the no-op tracer (NFR-10).
 
+#### Plan amendments (post-Phase-6 follow-ups, 2026-06-11)
+
+- **Pooled checkpointer (follow-up #33):** `app/agents/checkpointer.checkpointer_cm` now backs the
+  research_agent's `AsyncPostgresSaver` with a psycopg `AsyncConnectionPool` (`min_size=1`,
+  `max_size=checkpointer_pool_size` [new setting, default 8]; every pooled connection opened
+  `autocommit=True` + `dict_row`, exactly as `from_conn_string` configured the old single one). The
+  saver now checks a connection out of the pool per op, so concurrent chat turns no longer serialize
+  through — nor fail over — one shared connection (the §4.2 SPOF the prior code flagged). `psycopg-pool`
+  promoted to an explicit dependency (was transitive via langgraph). The stale "single connection"
+  notes in `main.py` + `chat.py` get_checkpointer are updated. Gate green (432 passed, 2 skipped); the
+  real pooled saver is Linux-verified **live** (backend boots with `checkpointer_setup_complete`; a
+  real chat turn streams a verified, cited answer through a pooled connection) — the unit suite keeps
+  using `MemorySaver` (the real psycopg async saver needs a SelectorEventLoop, unavailable on the
+  Windows dev host), so there is no new local pytest.
+
 #### End-of-phase demo script
 
 1. Clean machine: `just demo` — full stack, corpus, briefing, trends in one command, timed on screen.
