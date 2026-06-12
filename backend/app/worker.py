@@ -931,15 +931,18 @@ async def _mark_run_failed(
 _BRIEFING_WINDOW_HOURS = 24
 
 
-async def assess_event_impact(ctx: dict[str, Any], event_id: str) -> dict[str, Any]:
+async def assess_event_impact(
+    ctx: dict[str, Any], event_id: str, focus: str | None = None
+) -> dict[str, Any]:
     """ARQ job: run ``intelligence_agent`` for one qualifying event (§4.4).
 
     Idempotent (an existing insight short-circuits to a no-op); the caller's commit
-    makes the insight + citations durable as a unit.
+    makes the insight + citations durable as a unit. ``focus`` is the optional
+    ``POST /api/v1/insights`` steer (§7.6.5), threaded into the assessment prompt.
     """
     provider = ctx["provider"]
     async with get_sessionmaker()() as session:
-        result = await run_intelligence(provider, session, event_id=event_id)
+        result = await run_intelligence(provider, session, event_id=event_id, focus=focus)
         await session.commit()
     return result
 

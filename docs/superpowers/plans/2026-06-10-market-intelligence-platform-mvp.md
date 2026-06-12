@@ -4700,6 +4700,19 @@ below.
   `run_intelligence` / `run_alert_evaluation` / `run_briefing` / `run_trend_detection` anchored at
   the corpus tail; `--dry-run` previews) + `just populate`. The prior `scripts/seed_demo_intelligence.py`
   (fabricated z-scores, correctly blocked by the safety classifier) is superseded and left uncommitted.
+- **POST /insights `focus` plumbing (follow-up #38, focus half DONE):** the §7.6.5 `focus` steer is now
+  threaded end-to-end — `POST /insights` enqueues `assess_event_impact(event_id, focus)` →
+  `run_intelligence(focus=…)` → `ImpactState["focus"]` → `build_assess_prompt(focus=…)`, which surfaces
+  a "CALLER FOCUS — weight the assessment toward this angle (stay grounded in the evidence)" block in
+  the gpt-5 assess prompt. Tests: `test_intelligence_prompts.py` (prompt contains/omits the focus block)
+  + the insights integration test now asserts the enqueue carries the focus arg. Gate green (434 passed,
+  2 skipped); live-smoked (`POST /insights {eventId, focus}` → 202). **Trend-assessment path still
+  deferred (justified):** the intelligence_agent is thoroughly event-anchored (loads an `Event`,
+  retrieves event-title context, stores an insight keyed by `event_id`, event-framed prompts), so a true
+  trend path is a substantial **parallel** agent (trend-context gather + trend-framed prompts + a new
+  `assess_trend_impact` job) — and it **cannot be exercised** because the corpus produces no trends
+  (#36). Building untestable speculative agent code is poor practice, so `trendId` keeps its clean
+  `400` until a trend-producing corpus (or relaxed detection) exists to drive it.
 
 #### End-of-phase demo script
 

@@ -57,10 +57,23 @@ def build_assess_prompt(
     competitor_profile: str,
     related_events: str,
     context_chunks: str,
+    focus: str | None = None,
 ) -> str:
-    """Render the assess_impact user prompt: the event + its surrounding context."""
+    """Render the assess_impact user prompt: the event + its surrounding context.
+
+    ``focus`` is the optional caller-supplied steer from ``POST /api/v1/insights``
+    (§7.6.5): when present it is surfaced prominently so the assessment weights its
+    rationale and impact areas toward that angle (still grounded in the evidence).
+    """
+    focus_block = (
+        f"CALLER FOCUS — weight the assessment toward this angle (stay grounded in the "
+        f"evidence): {focus}\n\n"
+        if focus
+        else ""
+    )
     return (
         f"{event_block}\n\n"
+        f"{focus_block}"
         f"COMPETITOR PROFILE:\n{competitor_profile}\n\n"
         f"RELATED EVENTS (cite by event_id):\n{related_events}\n\n"
         f"CONTEXT CHUNKS (cite by chunk_id):\n{context_chunks}\n\n"

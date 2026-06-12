@@ -167,7 +167,8 @@ async def test_request_for_event_returns_202_enqueues_and_audits(
 
     calls = arq_stub.assess_calls()
     assert len(calls) == 1
-    assert calls[0] == (str(event.id),)
+    # The focus steer is threaded through to the enqueued assess_event_impact job (§7.6.5).
+    assert calls[0] == (str(event.id), "embedded lending exposure")
 
     audit = await db_session.scalar(select(AuditLog).where(AuditLog.action == "insight.request"))
     assert audit is not None

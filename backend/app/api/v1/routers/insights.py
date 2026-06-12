@@ -125,11 +125,15 @@ async def request_insight(
     per-target Redis key (``insight:inflight:<eventId>``, TTL 10 min). Writes an
     ``insight.request`` audit row (FR-35) in the same transaction.
 
+    ``focus`` is threaded into the assessment (it steers the assess_impact prompt, §7.6.5).
+
     Reconciliation (§7.6.5 — bundled plan amendment): the ``intelligence_agent``
-    assesses **events only** — there is no trend-assessment path and ``assess_event_impact``
-    takes no ``focus`` — so a ``trendId`` request returns ``400 VALIDATION_ERROR`` (not yet
-    supported) and ``focus`` is captured in the audit ``detail`` but not yet plumbed into
-    the agent. Both are tracked follow-ups; the event path is the demoed capability (§2 US-A2).
+    assesses **events only** (it loads an event, retrieves event-anchored context, and
+    stores an insight keyed by ``event_id``), so a ``trendId`` request returns
+    ``400 VALIDATION_ERROR`` (not yet supported). A true trend-assessment path is a
+    substantial parallel agent that cannot be exercised while the corpus produces no
+    trends (#36), so it is a tracked follow-up; the event path (with ``focus``) is the
+    demoed capability (§2 US-A2).
     """
     if (body.event_id is None) == (body.trend_id is None):
         raise ApiError(
@@ -169,7 +173,7 @@ async def request_insight(
         )
 
     try:
-        job = await arq_pool.enqueue_job("assess_event_impact", str(event_id))
+        job = await arq_pool.enqueue_job("assess_event_impact", str(event_id), body.focus)
     except Exception as exc:
         await arq_pool.delete(inflight_key)
         raise ApiError(

@@ -92,6 +92,7 @@ class _EventCtx(TypedDict):
 class ImpactState(TypedDict, total=False):
     event_id: str
     trace_id: str
+    focus: str | None
     event: _EventCtx
     competitor_name: str | None
     related_events: list[dict[str, str]]
@@ -228,6 +229,7 @@ async def _assess_impact_impl(
             competitor_profile=profile,
             related_events=_render_related_events(related),
             context_chunks=_render_context_chunks(chunks),
+            focus=state.get("focus"),
         ),
         schema=ImpactAssessment,
         ctx=_ctx(state, "assess_impact"),
@@ -378,17 +380,20 @@ async def run_intelligence(
     *,
     event_id: str | uuid.UUID,
     trace_id: str | None = None,
+    focus: str | None = None,
 ) -> dict[str, Any]:
     """Assess one event; return ``{insight_id, already_assessed}``.
 
     The caller owns the transaction boundary (the worker/admin commits after). When an
     ``insights`` row already references ``event_id`` the run is a no-op success
-    (``insight_id`` None, ``already_assessed`` True).
+    (``insight_id`` None, ``already_assessed`` True). ``focus`` is the optional
+    ``POST /api/v1/insights`` steer (§7.6.5), surfaced in the assess prompt.
     """
     graph = build_intelligence_graph(provider, session)
     initial: ImpactState = {
         "event_id": str(event_id),
         "trace_id": trace_id or str(uuid.uuid4()),
+        "focus": focus,
         "errors": [],
     }
     final = await graph.ainvoke(initial)
