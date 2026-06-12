@@ -4525,6 +4525,23 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   `test_chat_api.py`: owner delete → 204 + cascade (session/messages/citations gone) + audit
   row; admin non-owner → 404, session survives, not audited. Frontend `api.ts` regenerated
   (the new DELETE operation on `/chat/sessions/{session_id}`).
+- **`POST /api/v1/briefings` regenerate (§7.7.4 / FR-23 — an RBAC-matrix prerequisite):**
+  `admin` **or** `analyst` → `202 {jobId, status:"queued", briefingDate}`; `product_manager`
+  / `executive` → 403 via `require_roles("admin","analyst")`. Empty body; always covers
+  today and enqueues the **existing** `compose_daily_briefing` ARQ job (same job the 06:00
+  UTC cron runs), so no new worker code. A regeneration already in flight → `409
+  DUPLICATE_RESOURCE` with `details.activeJobId`, serialized by a per-day Redis key
+  `briefing:inflight:<date>` claimed via `SET NX EX 900` (the 15-min TTL is also the
+  release; enqueue failure releases the claim and surfaces `503 ENQUEUE_FAILED`). Lands the
+  **deferred `briefing.generate` audit row** (§13.4): `detail={persona_set:[3], trigger_source:"manual",
+  job_id}`. **Reconciliation:** §13.4's `detail` lists `trace_id`, but the briefing run's
+  trace_id is generated **inside** the worker (not available at enqueue), so the arq `job_id`
+  is the correlation handle in `detail` instead. Tests: `test_briefings_api.py` (analyst→202
+  + enqueue + audit; admin→202; pm/exec→403; unauth→401; second-in-flight→409 with matching
+  activeJobId). Frontend `api.ts` regenerated. Verified live: 202 → second POST 409 (matching
+  activeJobId, real Redis SET-NX) → pm 403 → `briefing.generate` in the audit log. **RBAC
+  endpoint status:** 3 of 5 now exist (GET /admin/audit-log, DELETE /chat/sessions, POST
+  /briefings); STILL MISSING: `POST /auth/logout`, `POST /insights` (202→intelligence_agent).
 
 #### End-of-phase demo script
 

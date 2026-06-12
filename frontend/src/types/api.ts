@@ -691,7 +691,21 @@ export interface paths {
          */
         get: operations["list_briefings_api_v1_briefings_get"];
         put?: never;
-        post?: never;
+        /**
+         * Regenerate today's briefing on demand (admin/analyst)
+         * @description Regenerate the current-day briefing (all three persona variants) on demand (§7.7.4).
+         *
+         *     ``admin`` or ``analyst`` only (``product_manager`` / ``executive`` get 403 via the
+         *     role dependency). The request body is empty: regeneration always covers today and
+         *     enqueues the existing ``compose_daily_briefing`` ARQ job (the same job the 06:00 UTC
+         *     cron runs), whose new ``briefings`` rows supersede the morning run. A regeneration
+         *     while one is already in flight returns ``409 DUPLICATE_RESOURCE`` with
+         *     ``details.activeJobId`` — serialized by a per-day Redis key
+         *     (``briefing:inflight:<date>``, TTL 15 min, which is also the release). A queue
+         *     outage releases the claim and surfaces ``503 ENQUEUE_FAILED``. Writes the
+         *     ``briefing.generate`` audit row (§13.4) in the same transaction.
+         */
+        post: operations["regenerate_briefing_api_v1_briefings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -938,6 +952,24 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+        };
+        /**
+         * BriefingRegenerateAccepted
+         * @description ``POST /api/v1/briefings`` 202 body (§7.7.4).
+         */
+        BriefingRegenerateAccepted: {
+            /** Jobid */
+            jobId: string;
+            /**
+             * Status
+             * @default queued
+             */
+            status: string;
+            /**
+             * Briefingdate
+             * Format: date
+             */
+            briefingDate: string;
         };
         /** BriefingResponse */
         BriefingResponse: {
@@ -3212,6 +3244,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_briefing_api_v1_briefings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefingRegenerateAccepted"];
                 };
             };
         };
