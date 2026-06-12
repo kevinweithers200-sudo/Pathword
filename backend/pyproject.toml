@@ -36,6 +36,9 @@ dependencies = [
     "pgvector>=0.4.2",
     "tiktoken>=0.13.0",
     "prometheus-client>=0.25.0",
+    # Optional LLM tracing (§12): the no-op tracer activates only when LANGFUSE_*
+    # keys are set, but the SDK must be importable for the live path to exist.
+    "langfuse>=2.0.0,<3.0.0",
 ]
 
 [dependency-groups]

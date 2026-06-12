@@ -21,8 +21,10 @@ What it provides
   provider's recorder (P2.4); graph_utils only times the node and threads the
   :class:`~app.llm.provider.LLMCallContext` the node hands to the provider.
 
-The Langfuse span emission named in §11 is wired in a later phase (P5.4); the
-seam (one logger + one timing block per node) is established here.
+Langfuse span emission (§12) is wired here: each node emits one ``<agent>.<node>``
+span via :func:`app.core.tracing.get_tracer`, grouped under the run's ``trace_id``
+when the node's state carries one. Tracing is a no-op unless the ``LANGFUSE_*``
+keys are set, so this module stays pure/offline by default.
 """
 
 from __future__ import annotations
@@ -32,8 +34,10 @@ import functools
 import random
 from collections.abc import Awaitable, Callable
 from time import perf_counter
+from typing import Any
 
 from app.core.logging import bind_node_logger
+from app.core.tracing import get_tracer
 from app.llm.provider import LLMRetryableError
 
 # Section 4.0 "Shared retry policy" defaults (RetryPolicy max_attempts=3,
@@ -111,6 +115,19 @@ async def retry_with_backoff[T](
     raise last_error
 
 
+def _extract_trace_id(args: tuple[Any, ...]) -> str | None:
+    """Best-effort pull the run's ``trace_id`` from a LangGraph node's state arg.
+
+    LangGraph nodes are called ``(state) -> partial-state`` where ``state`` is a dict
+    carrying ``trace_id``; the plain ``() -> T`` fake used in the unit test has no
+    state, so this returns ``None`` (an ungrouped span / no-op).
+    """
+    if args and isinstance(args[0], dict):
+        trace_id = args[0].get("trace_id")
+        return str(trace_id) if trace_id is not None else None
+    return None
+
+
 def node_handler[**P, T](
     agent: str,
     node: str,
@@ -174,9 +191,24 @@ def node_handler[**P, T](
                     error_type=type(exc).__name__,
                     error=str(exc),
                 )
+                get_tracer().record_node(
+                    agent=agent,
+                    node=node,
+                    trace_id=_extract_trace_id(args),
+                    duration_ms=duration_ms,
+                    status="error",
+                    error=str(exc),
+                )
                 raise
             duration_ms = int((perf_counter() - started) * 1000)
             logger.info("node.end", duration_ms=duration_ms)
+            get_tracer().record_node(
+                agent=agent,
+                node=node,
+                trace_id=_extract_trace_id(args),
+                duration_ms=duration_ms,
+                status="ok",
+            )
             return result
 
         return wrapper

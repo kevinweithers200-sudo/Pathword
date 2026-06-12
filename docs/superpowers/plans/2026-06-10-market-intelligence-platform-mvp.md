@@ -4638,6 +4638,19 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
     plus `just observability`, `just trigger-jobs` (briefing/trends), and `just eval-quick`/`eval-full`.
     YAML/JSON/justfile all syntax-validated. (GitHub Actions workflows are structure-validated only —
     not runtime-verifiable from the dev host.)
+- **P6 Langfuse tracing (Task 3):** `app/core/tracing.py` — a no-op-by-default tracer enabled only
+  when BOTH `LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY` are set AND the SDK imports (added
+  `langfuse>=2,<3` to deps; `langfuse==2.60.10` resolved cleanly). Wired into the documented
+  `graph_utils.node_handler` seam: every node emits one `<agent>.<node>` span (duration, status,
+  error) grouped under the run's `trace_id` (pulled best-effort from the node's state dict). Every
+  SDK call is best-effort — a tracing fault never changes agent behaviour. `LANGFUSE_*` added to
+  `.env.example` + config; `LANGFUSE_HOST` defaults to the compose `langfuse` service. Tests:
+  `test_tracing.py` (no-op path). Full gate green (**432 passed, 2 skipped**). Verified live:
+  backend + worker rebuild with langfuse installed boot cleanly (health ok, authenticated read +
+  worker `:9191` up). **Reconciliation:** spans are emitted per-node from `node_handler` (the §11/§12
+  seam) rather than from a run-level wrapper, since `node_handler` is the one place every node passes
+  through; the live-Langfuse path (starting the `langfuse` service + seeing traces) is left as a
+  config step — the platform is fully functional with the no-op tracer (NFR-10).
 
 #### End-of-phase demo script
 

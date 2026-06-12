@@ -76,6 +76,14 @@ class Settings(BaseSettings):
     # ``observability`` compose profile; not required for the platform to function.
     worker_metrics_port: int = 9191
 
+    # Optional Langfuse LLM tracing (§12). When BOTH keys are set (and the SDK is
+    # installed) the graph emits a span per node; otherwise tracing is a no-op and
+    # the platform is fully functional (NFR-10). ``langfuse_host`` defaults to the
+    # compose service when blank.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         """The parsed, de-blanked list of allowed CORS origins."""
