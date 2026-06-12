@@ -4582,6 +4582,19 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   typecheck/lint/build clean; **Playwright 11/11 green** against the live cookie flow. Verified live:
   login sets the cookie + access-only body; refresh rotates; reuse→401; logout→204 then 401; a
   previously-revoked user recovers on fresh login. **RBAC endpoints: 5 of 5 now exist.**
+- **P6 RBAC matrix + test (Task 4):** `docs/rbac-matrix.md` (the §13.2.1 grid, human-readable) +
+  `backend/tests/integration/test_rbac.py` — a data-driven `CASES` table (30 endpoint rows) asserting
+  the **403 boundary** for all four roles on every endpoint: a denied role gets exactly `403 FORBIDDEN`,
+  an allowed role gets anything-but-403 (path params use throwaway uuids; `require_roles` fires during
+  dependency resolution, so a denied role 403s before the handler while an allowed role reaches a clean
+  404). The ARQ pool is stubbed so the admin-only enqueue endpoints reach their role gate rather than
+  500-ing on a missing pool; the mock source is seeded so the ingestion trigger reaches a 2xx. Only two
+  groups are role-differentiated — `POST /briefings` (admin+analyst) and `/admin/*` (admin-only); all
+  other endpoints are open to every authenticated role (differences are *content*, not *access*).
+  **Reconciliation:** the plan's risk note imagined the test *parsing* `rbac-matrix.md`; markdown cells
+  are compound (`C, R(own), U(any)`) and a row spans several method+path pairs, so the **executable**
+  matrix is the `CASES` table and the doc is its reviewed mirror (they are changed together — a route
+  added to one and not the other fails review/CI). 31 passed (30 cells + an unauth 401 sanity check).
 
 #### End-of-phase demo script
 
