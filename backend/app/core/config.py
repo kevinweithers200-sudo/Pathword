@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     # and the local demo keep it True.
     cookie_secure: bool = True
 
+    # Port the ARQ worker exposes its Prometheus metrics on (§12). Scraped by the
+    # ``observability`` compose profile; not required for the platform to function.
+    worker_metrics_port: int = 9191
+
     @property
     def cors_origins_list(self) -> list[str]:
         """The parsed, de-blanked list of allowed CORS origins."""

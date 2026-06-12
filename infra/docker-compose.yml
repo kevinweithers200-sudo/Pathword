@@ -107,6 +107,11 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     command: ["uv", "run", "arq", "app.worker.WorkerSettings"]
+    # §12: the worker exposes Prometheus metrics on :9191 (scraped by the
+    # observability profile over the compose network; the host mapping is for
+    # local inspection).
+    ports:
+      - "127.0.0.1:9191:9191"
     env_file:
       - ../.env
     environment:

@@ -4490,6 +4490,16 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   most LLM spend originates in the worker, which the API process never sees. **Remaining
   Task-2 work:** the worker exposition server on `:9191` (`arq_queue_depth`, per-stage
   ingestion histograms, `cron_last_success_timestamp`) is a separate increment.
+- **P6 metrics (Task 2, worker half — DONE):** `app/core/worker_metrics.py` (own
+  `CollectorRegistry`, `start_http_server` on `:9191` via the new `worker_metrics_port`
+  setting). Series: `pathword_worker_up`, `pathword_arq_queue_depth` (sampled in a new
+  `on_job_start` WorkerSettings hook via `zcard(default_queue_name)`),
+  `pathword_ingestion_documents_total{result}` + `pathword_ingestion_document_duration_seconds`
+  (recorded in `ingest_document` at the success/failure/timeout returns),
+  `pathword_cron_last_success_timestamp{job}` (stamped at the end of `detect_trends` /
+  `compose_daily_briefing`). All recorders are no-throw best-effort. The worker compose
+  service now maps `127.0.0.1:9191:9191`. Tests: `test_worker_metrics.py`. Verified live:
+  `curl :9191/metrics` shows `pathword_worker_up 1.0` + the queue-depth + ingestion series.
 - **P6 audit logging (Task 5):** `app/services/audit_service.record_audit(session, …)`
   stages an `audit_log` row on the **caller's** session so it commits in the SAME
   transaction as the action (§13.4), wired into the §13.4 catalog: `auth.login.success`

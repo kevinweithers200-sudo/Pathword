@@ -78,6 +78,7 @@ exclusively through ``run_ingestion_for_document``.
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -106,6 +107,12 @@ from app.agents.types import NodeError
 from app.core.config import get_settings
 from app.core.db import dispose_engine, get_sessionmaker, init_engine
 from app.core.logging import configure_logging, get_logger
+from app.core.worker_metrics import (
+    record_cron_success,
+    record_ingestion,
+    sample_queue_depth,
+    start_worker_metrics_server,
+)
 from app.ingestion.connectors import CONNECTOR_REGISTRY
 from app.llm import SqlAlchemyLLMCallRecorder, get_provider, reset_provider
 from app.models.document import Document
@@ -250,6 +257,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     reset_provider()
     provider = get_provider(SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker))
     ctx["provider"] = provider
+    # §12: expose the worker's Prometheus metrics on :9191 (scraped by the
+    # observability profile; best-effort — never blocks startup).
+    start_worker_metrics_server(get_settings().worker_metrics_port)
     logger.info(
         "worker.startup",
         max_jobs=_MAX_JOBS,
@@ -264,6 +274,13 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     await dispose_engine()
     reset_provider()
     logger.info("worker.shutdown")
+
+
+async def on_job_start(ctx: dict[str, Any]) -> None:
+    """Sample the arq queue depth at each job start (§12, best-effort gauge)."""
+    redis = ctx.get("redis")
+    if redis is not None:
+        await sample_queue_depth(redis)
 
 
 # ---------------------------------------------------------------------------
@@ -478,6 +495,7 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
         SqlAlchemyLLMCallRecorder(sessionmaker=sessionmaker)
     )
     trace_id = str(uuid.uuid4())
+    started = time.perf_counter()
 
     try:
         async with asyncio.timeout(SOFT_DOC_BUDGET_SECONDS):
@@ -496,9 +514,12 @@ async def ingest_document(ctx: dict[str, Any], run_id: str, document_id: str) ->
         # the doc row is back to ``pending``. Self-heal on a FRESH session — mark it
         # ``failed`` (timeout), bump ``docs_failed``, flip the run — then return
         # normally so the arq job SUCCEEDS (CRITICAL C1).
+        record_ingestion("failed", time.perf_counter() - started)
         return await _handle_doc_timeout(sessionmaker, rid, did, trace_id)
 
     failed = result.status == "failed"
+    # §12: record this document's outcome + pipeline latency (best-effort gauge).
+    record_ingestion("failed" if failed else "ingested", time.perf_counter() - started)
     # A doc that persisted ``processed`` but carries enrichment NodeErrors is an
     # enrichment-DEGRADED success (partial-success contract: empty entities/topics/
     # events from an exhausted-retry 429 storm). It still counts as ``docs_ingested``
@@ -948,6 +969,7 @@ async def detect_trends(ctx: dict[str, Any]) -> dict[str, Any]:
             await redis.enqueue_job(
                 "evaluate_alert_rules", subject_type="trend", subject_id=str(trend_id)
             )
+    record_cron_success("detect_trends")
     return {
         "stored": len(result.get("stored_trend_ids", [])),
         "detections": result.get("detections", 0),
@@ -972,6 +994,7 @@ async def compose_daily_briefing(
     async with get_sessionmaker()() as session:
         result = await run_briefing(provider, session, window_start=start, window_end=end)
         await session.commit()
+    record_cron_success("compose_daily_briefing")
     return result
 
 
@@ -1015,6 +1038,7 @@ class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url or "redis://localhost:6379")
     on_startup = on_startup
     on_shutdown = on_shutdown
+    on_job_start = on_job_start
     max_jobs = _MAX_JOBS
     job_timeout = _JOB_TIMEOUT_SECONDS
     keep_result = _KEEP_RESULT_SECONDS
