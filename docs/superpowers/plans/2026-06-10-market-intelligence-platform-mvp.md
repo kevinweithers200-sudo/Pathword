@@ -4490,6 +4490,30 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   most LLM spend originates in the worker, which the API process never sees. **Remaining
   Task-2 work:** the worker exposition server on `:9191` (`arq_queue_depth`, per-stage
   ingestion histograms, `cron_last_success_timestamp`) is a separate increment.
+- **P6 audit logging (Task 5):** `app/services/audit_service.record_audit(session, …)`
+  stages an `audit_log` row on the **caller's** session so it commits in the SAME
+  transaction as the action (§13.4), wired into the §13.4 catalog: `auth.login.success`
+  / `auth.login.failure` (auth router — failure carries the attempted email, never the
+  password), `alert.acknowledge` / `alert.resolve` (alerts PATCH, with previous/new
+  status), `alert_rule.create` / `.update` / `.delete` (alert-rules CRUD, with the
+  before/after rule snapshot), `ingestion.trigger` (admin ingestion trigger), and
+  `chat.session.create` (chat). Plus admin-only `GET /api/v1/admin/audit-log` (§7.8.5):
+  cursor-paginated `(created_at DESC, id DESC)`, filters `userId` / `action` /
+  `resourceType` / `from` / `to`, returning the new `AuditLogItem` schema. Tests:
+  `test_audit_log.py` (ack→`alert.acknowledge` row [the Task-5 verify], rule-create row,
+  login success+failure rows, admin-only RBAC, action filter, cursor pagination).
+  **Reconciliation:** the Phase-6 one-liner (Task 5) says "middleware writes audit_log
+  rows," but the detailed §13.4 catalog requires **semantic action names** (`alert.acknowledge`
+  vs `alert.resolve` are both `PATCH /alerts/{id}`) and **before/after `detail`** that an
+  HTTP middleware cannot produce, and §13.4/§13.4-Auditability mandates "writes happen in
+  the service layer in the same transaction as the action they record" — so this follows
+  §13.4 (service-layer, in-transaction) over the one-liner. The action name `alert.acknowledge`
+  follows the §13.4 catalog (line ~5208) and the Task-5 verify (line ~4462); the §7.8.5
+  JSON example's `alert.acknowledged` is an illustrative typo and is not used. **Deferred
+  catalog rows:** `briefing.generate` is written when the `POST /briefings` regenerate
+  endpoint lands (RBAC increment / Task 4) and by the cron; `auth.refresh.reuse_detected`
+  lands with refresh-token rotation (Task-10 remainder). The pre-existing `admin.job.triggered`
+  write (§7.8.3) is unchanged.
 
 #### End-of-phase demo script
 

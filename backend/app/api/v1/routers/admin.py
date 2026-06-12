@@ -62,6 +62,8 @@ from app.schemas.admin import (
     ModelUsage,
     UsageTotals,
 )
+from app.schemas.reads import AuditLogItem
+from app.services.audit_service import record_audit
 from app.services.cost_service import compute_llm_usage
 
 router = APIRouter()
@@ -273,6 +275,22 @@ async def trigger_ingestion_run(
             "Could not enqueue the ingestion job; please retry.",
             status=503,
         ) from exc
+
+    # §13.4: audit the successful trigger (the running row is already committed; this
+    # records who triggered it, with the connector + run parameters in ``detail``).
+    record_audit(
+        session,
+        action="ingestion.trigger",
+        resource_type="ingestion_run",
+        user_id=admin.id,
+        resource_id=run_id,
+        detail={
+            "connector": source.source_key,
+            "limit": body.limit,
+            "since": body.since.isoformat() if body.since is not None else None,
+        },
+    )
+    await session.commit()
 
     response.headers["Location"] = f"/api/v1/admin/ingestion/runs/{run_id}"
     return IngestionRunAcceptedResponse(
@@ -495,6 +513,74 @@ async def llm_usage(
             )
             for b in rollup.by_day
         ],
+    )
+
+
+def _audit_to_response(entry: AuditLog) -> AuditLogItem:
+    """Shape one ``audit_log`` row into the §7.8.5 response (detail passed verbatim)."""
+    return AuditLogItem(
+        id=entry.id,
+        user_id=entry.user_id,
+        action=entry.action,
+        resource_type=entry.resource_type,
+        resource_id=entry.resource_id,
+        detail=entry.detail or {},
+        created_at=entry.created_at,
+    )
+
+
+@router.get(
+    "/audit-log",
+    response_model=CursorPage[AuditLogItem],
+    summary="Query the append-only audit log (admin)",
+)
+async def list_audit_log(
+    session: DbSession,
+    user_id: Annotated[uuid.UUID | None, Query(alias="userId")] = None,
+    action: Annotated[str | None, Query()] = None,
+    resource_type: Annotated[str | None, Query(alias="resourceType")] = None,
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+    to: Annotated[datetime | None, Query()] = None,
+    cursor: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query()] = None,
+    _admin: User = RequireAdmin,
+) -> CursorPage[AuditLogItem]:
+    """Admin-only window onto the append-only ``audit_log`` table (§7.8.5, §13.4).
+
+    Cursor-paginated, sorted ``(created_at DESC, id DESC)``; filters: ``userId``,
+    ``action`` (exact dotted-name match), ``resourceType``, and ``from``/``to`` on
+    ``created_at``. Read-only by construction — the table rejects UPDATE/DELETE at
+    the DB level (migration 0002), so there is no mutation route.
+    """
+    page = clamp_limit(limit)
+    stmt = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(page + 1)
+    if user_id is not None:
+        stmt = stmt.where(AuditLog.user_id == user_id)
+    if action is not None:
+        stmt = stmt.where(AuditLog.action == action)
+    if resource_type is not None:
+        stmt = stmt.where(AuditLog.resource_type == resource_type)
+    if from_ is not None:
+        stmt = stmt.where(AuditLog.created_at >= from_)
+    if to is not None:
+        stmt = stmt.where(AuditLog.created_at <= to)
+    if cursor is not None:
+        last_created, last_id = decode_keyset(cursor)
+        stmt = stmt.where(
+            (AuditLog.created_at < last_created)
+            | ((AuditLog.created_at == last_created) & (AuditLog.id < last_id))
+        )
+
+    rows = list((await session.execute(stmt)).scalars().all())
+    has_more = len(rows) > page
+    rows = rows[:page]
+    next_cursor = (
+        encode_cursor([rows[-1].created_at.isoformat(), str(rows[-1].id)])
+        if has_more and rows
+        else None
+    )
+    return CursorPage[AuditLogItem](
+        items=[_audit_to_response(r) for r in rows], next_cursor=next_cursor, has_more=has_more
     )
 
 

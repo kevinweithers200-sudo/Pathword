@@ -16,6 +16,15 @@ export interface paths {
         /**
          * Exchange email/password for access + refresh JWTs
          * @description Authenticate by email/password. Uniform 401 on unknown email or bad password.
+         *
+         *     Rate-limited per client IP (§13.6): after ``LOGIN_FAILURE_LIMIT`` failures in
+         *     the window further attempts get ``429`` until the counter expires; a success
+         *     clears the counter. Best-effort — skipped if Redis is unavailable.
+         *
+         *     Every credential check is audited (§13.4): a success writes ``auth.login.success``
+         *     and a bad email/password writes ``auth.login.failure`` (with the attempted email,
+         *     never the password) — both committed before the response/raise. The pre-emptive
+         *     ``429`` throttle is not itself a credential check, so it is not audited.
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -166,6 +175,31 @@ export interface paths {
          *     spend desc; days ascending). No pagination — the aggregate is small.
          */
         get: operations["llm_usage_api_v1_admin_llm_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query the append-only audit log (admin)
+         * @description Admin-only window onto the append-only ``audit_log`` table (§7.8.5, §13.4).
+         *
+         *     Cursor-paginated, sorted ``(created_at DESC, id DESC)``; filters: ``userId``,
+         *     ``action`` (exact dotted-name match), ``resourceType``, and ``from``/``to`` on
+         *     ``created_at``. Read-only by construction — the table rejects UPDATE/DELETE at
+         *     the DB level (migration 0002), so there is no mutation route.
+         */
+        get: operations["list_audit_log_api_v1_admin_audit_log_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -860,6 +894,38 @@ export interface components {
             /** Enabled */
             enabled?: boolean | null;
         };
+        /**
+         * AuditLogItem
+         * @description One ``audit_log`` row for ``GET /api/v1/admin/audit-log`` (§7.8.5, §13.4).
+         *
+         *     ``detail`` is the ``audit_log.detail`` jsonb passed through verbatim (snake_case
+         *     keys per §7.6.4). ``userId`` is nullable (a failed login by an unknown email, or
+         *     a system action, has no user).
+         */
+        AuditLogItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Userid */
+            userId: string | null;
+            /** Action */
+            action: string;
+            /** Resourcetype */
+            resourceType: string;
+            /** Resourceid */
+            resourceId: string | null;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
         /** BriefingResponse */
         BriefingResponse: {
             /**
@@ -1041,6 +1107,18 @@ export interface components {
         CursorPage_AlertRuleResponse_: {
             /** Items */
             items: components["schemas"]["AlertRuleResponse"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
+            /**
+             * Hasmore
+             * @default false
+             */
+            hasMore: boolean;
+        };
+        /** CursorPage[AuditLogItem] */
+        CursorPage_AuditLogItem_: {
+            /** Items */
+            items: components["schemas"]["AuditLogItem"][];
             /** Nextcursor */
             nextCursor?: string | null;
             /**
@@ -2351,6 +2429,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LlmUsageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_log_api_v1_admin_audit_log_get: {
+        parameters: {
+            query?: {
+                userId?: string | null;
+                action?: string | null;
+                resourceType?: string | null;
+                from?: string | null;
+                to?: string | null;
+                cursor?: string | null;
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CursorPage_AuditLogItem_"];
                 };
             };
             /** @description Validation Error */

@@ -114,6 +114,23 @@ class BriefingResponse(ApiModel):
     created_at: datetime
 
 
+class AuditLogItem(ApiModel):
+    """One ``audit_log`` row for ``GET /api/v1/admin/audit-log`` (§7.8.5, §13.4).
+
+    ``detail`` is the ``audit_log.detail`` jsonb passed through verbatim (snake_case
+    keys per §7.6.4). ``userId`` is nullable (a failed login by an unknown email, or
+    a system action, has no user).
+    """
+
+    id: uuid.UUID
+    user_id: uuid.UUID | None
+    action: str
+    resource_type: str
+    resource_id: uuid.UUID | None
+    detail: dict[str, Any]
+    created_at: datetime
+
+
 class EventResponse(ApiModel):
     """One ``events`` row for ``GET /api/v1/events`` (§7.6.2).
 

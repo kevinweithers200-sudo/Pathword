@@ -15,6 +15,10 @@ from app.core.pagination import CursorPage, clamp_limit, decode_keyset, encode_c
 from app.models.alert import Alert
 from app.schemas.common import ApiModel
 from app.schemas.reads import AlertResponse
+from app.services.audit_service import record_audit
+
+# §13.4 catalog: PATCH /alerts/{id} maps the target status to its audited action.
+_STATUS_TO_AUDIT_ACTION = {"acknowledged": "alert.acknowledge", "resolved": "alert.resolve"}
 
 router = APIRouter()
 
@@ -85,6 +89,7 @@ async def update_alert(
     alert = (await session.execute(select(Alert).where(Alert.id == alert_id))).scalar_one_or_none()
     if alert is None:
         raise ApiError(ALERT_NOT_FOUND, "Alert not found.", status=404)
+    previous_status = alert.status
     alert.status = body.status
     now = datetime.now(UTC)
     if body.status in ("acknowledged", "resolved"):
@@ -92,6 +97,18 @@ async def update_alert(
         alert.acknowledged_at = alert.acknowledged_at or now
         if body.status == "resolved":
             alert.resolved_at = now
+    # §13.4: audit the ack/resolve transition in the same transaction (the action
+    # itself). A no-op reopen ("open") is not in the catalog, so it is not audited.
+    audit_action = _STATUS_TO_AUDIT_ACTION.get(body.status)
+    if audit_action is not None:
+        record_audit(
+            session,
+            action=audit_action,
+            resource_type="alert",
+            user_id=user.id,
+            resource_id=alert.id,
+            detail={"previous_status": previous_status, "new_status": body.status},
+        )
     await session.flush()
     await session.commit()
     return _to_response(alert)

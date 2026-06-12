@@ -22,11 +22,28 @@ from app.core.pagination import CursorPage, clamp_limit, decode_keyset, encode_c
 from app.models.alert_rule import AlertRule
 from app.models.user import User
 from app.schemas.alert_rules import AlertRuleCreate, AlertRuleResponse, AlertRuleUpdate
+from app.services.audit_service import record_audit
 
 router = APIRouter()
 
 # §7.1.2 registry code (defined locally like ALERT_NOT_FOUND / BRIEFING_NOT_FOUND).
 RULE_NOT_FOUND = "RULE_NOT_FOUND"
+
+
+def _rule_snapshot(rule: AlertRule) -> dict[str, Any]:
+    """A JSON-serializable snapshot of a rule's definition for the audit ``detail``.
+
+    §13.4 records the full before/after rule definition on create/update/delete; the
+    ``condition`` jsonb already stores stringified ids, so the snapshot is directly
+    JSON-serializable.
+    """
+    return {
+        "name": rule.name,
+        "description": rule.description,
+        "condition": dict(rule.condition or {}),
+        "min_severity": rule.min_severity,
+        "is_enabled": rule.is_enabled,
+    }
 
 
 def _to_response(r: AlertRule) -> AlertRuleResponse:
@@ -137,6 +154,14 @@ async def create_alert_rule(
             status=409,
             details={"name": body.name},
         ) from exc
+    record_audit(
+        session,
+        action="alert_rule.create",
+        resource_type="alert_rule",
+        user_id=user.id,
+        resource_id=rule.id,
+        detail={"after": _rule_snapshot(rule)},
+    )
     await session.commit()
     return _to_response(rule)
 
@@ -150,6 +175,7 @@ async def update_alert_rule(
 ) -> AlertRuleResponse:
     """Partial update (owner or admin). Only provided fields change (§7.7.2)."""
     rule = await _load_owned(session, rule_id, user)
+    before = _rule_snapshot(rule)
     data = body.model_dump(exclude_unset=True)
 
     if "name" in data:
@@ -185,6 +211,14 @@ async def update_alert_rule(
             status=409,
             details={"name": rule.name},
         ) from exc
+    record_audit(
+        session,
+        action="alert_rule.update",
+        resource_type="alert_rule",
+        user_id=user.id,
+        resource_id=rule.id,
+        detail={"before": before, "after": _rule_snapshot(rule)},
+    )
     await session.commit()
     return _to_response(rule)
 
@@ -197,6 +231,15 @@ async def delete_alert_rule(
 ) -> Response:
     """Delete a rule (owner or admin). Existing alerts survive (FK SET NULL)."""
     rule = await _load_owned(session, rule_id, user)
+    before = _rule_snapshot(rule)
+    record_audit(
+        session,
+        action="alert_rule.delete",
+        resource_type="alert_rule",
+        user_id=user.id,
+        resource_id=rule.id,
+        detail={"before": before},
+    )
     await session.delete(rule)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

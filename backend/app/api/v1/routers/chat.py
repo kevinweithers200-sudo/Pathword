@@ -63,6 +63,7 @@ from app.schemas.chat import (
     SessionDetail,
     SessionSummary,
 )
+from app.services.audit_service import record_audit
 
 if TYPE_CHECKING:
     from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -260,6 +261,16 @@ async def create_session(
 
     # thread_id == session id (string), matching how run_research keys the thread.
     chat.langgraph_thread_id = str(chat.id)
+    # §13.4: record the session creation in the same transaction. The first-message
+    # topic summary is deliberately NOT stored here — content stays in chat_messages.
+    record_audit(
+        session,
+        action="chat.session.create",
+        resource_type="chat_session",
+        user_id=user.id,
+        resource_id=chat.id,
+        detail={},
+    )
     await session.commit()
     await session.refresh(chat)
 
