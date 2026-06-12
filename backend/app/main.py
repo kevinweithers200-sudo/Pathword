@@ -2,17 +2,21 @@
 
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Annotated
 
 import structlog
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import Response
 
 from app.core.config import ensure_strong_secrets, get_settings
-from app.core.db import dispose_engine, get_sessionmaker, init_engine
+from app.core.db import dispose_engine, get_db_session, get_sessionmaker, init_engine
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.metrics import http_metrics_middleware, render_metrics
 
 
 @asynccontextmanager
@@ -124,6 +128,16 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["*"],
     )
+
+    # Prometheus (§12): per-request count/latency middleware + the /metrics scrape
+    # endpoint (outside /api/v1, excluded from the OpenAPI schema). The route uses
+    # the same get_db_session seam tests override, so /metrics works in-process.
+    application.middleware("http")(http_metrics_middleware)
+
+    async def _metrics(session: Annotated[AsyncSession, Depends(get_db_session)]) -> Response:
+        return await render_metrics(session)
+
+    application.add_api_route("/metrics", _metrics, methods=["GET"], include_in_schema=False)
 
     register_exception_handlers(application)
     application.include_router(v1_router, prefix="/api/v1")

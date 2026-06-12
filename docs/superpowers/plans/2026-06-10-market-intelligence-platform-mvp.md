@@ -4471,6 +4471,26 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
 - [ ] Security pass per 13. Security: refresh-token rotation, login rate limiting, secrets only via `.env` (no secrets in compose files or code — CI grep check), JWT_SECRET length enforcement at startup.
   - Verify: 6 rapid failed logins → HTTP 429; backend refuses to boot with a JWT_SECRET shorter than 32 chars (clear error message).
 
+#### Plan amendments (Phase 6 — in progress, 2026-06-11)
+
+- **P6 security pass (partial):** `JWT_SECRET` length enforced at boot via
+  `ensure_strong_secrets()` in the app lifespan (`RuntimeError`, ≥32 chars), and login
+  rate limiting via `app/core/ratelimit.py` (Redis fixed-window failed-login counter,
+  6/5-min per IP → `429 AUTH_RATE_LIMITED`, fail-open through the new `get_optional_redis`
+  dep). Tests: `test_security_hardening.py` + `test_login_ratelimit.py`. **Remaining
+  Task-10 items** (refresh-token rotation + `pathword_refresh` httpOnly cookie + Redis
+  denylist per §13.1; secrets-in-source CI grep) are separate increments.
+- **P6 metrics (Task 2, backend half):** `app/core/metrics.py` + `GET /metrics` (outside
+  `/api/v1`, excluded from OpenAPI) on a private registry: `pathword_http_requests_total`
+  + `pathword_http_request_duration_seconds` (route-template labels via an HTTP
+  middleware), `pathword_documents{status}` and `pathword_llm_cost_usd_total{agent}`
+  refreshed from the DB on each scrape. **Reconciliation:** `pathword_llm_cost_usd_total`
+  is a **Gauge sourced from `llm_calls`** (the §7.8.4 cost system of record) rather than an
+  in-process Counter — so it is accurate across restarts and matches the cost rollup;
+  most LLM spend originates in the worker, which the API process never sees. **Remaining
+  Task-2 work:** the worker exposition server on `:9191` (`arq_queue_depth`, per-stage
+  ingestion histograms, `cron_last_success_timestamp`) is a separate increment.
+
 #### End-of-phase demo script
 
 1. Clean machine: `just demo` — full stack, corpus, briefing, trends in one command, timed on screen.
