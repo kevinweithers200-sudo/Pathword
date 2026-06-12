@@ -30,6 +30,8 @@ from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.event import Event
 from app.models.source import Source
+from app.models.topic import Topic
+from app.models.trend import Trend
 from app.models.user import User
 
 pytestmark = pytest.mark.integration
@@ -72,6 +74,9 @@ class _StubArqPool:
 
     def assess_calls(self) -> list[tuple[object, ...]]:
         return [args for fn, args, _ in self.enqueued if fn == "assess_event_impact"]
+
+    def trend_calls(self) -> list[tuple[object, ...]]:
+        return [args for fn, args, _ in self.enqueued if fn == "assess_trend_impact"]
 
 
 @pytest.fixture(name="arq_stub")
@@ -211,20 +216,62 @@ async def test_both_or_neither_target_is_400(
     assert both.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-async def test_trend_id_not_yet_supported_400(
-    client: httpx.AsyncClient, db_session: AsyncSession
+async def _seed_trend(db_session: AsyncSession) -> Trend:
+    from datetime import date
+    from decimal import Decimal
+
+    topic = await db_session.scalar(select(Topic).limit(1))
+    assert topic is not None  # migration-seeded reference data
+    trend = Trend(
+        topic_id=topic.id,
+        title="Surge in custody + stablecoin launches",
+        z_score=Decimal("2.5"),
+        window_start=date(2026, 6, 5),
+        window_end=date(2026, 6, 12),
+    )
+    db_session.add(trend)
+    await db_session.flush()
+    return trend
+
+
+async def test_request_for_trend_returns_202_and_enqueues(
+    client: httpx.AsyncClient, db_session: AsyncSession, arq_stub: _StubArqPool
 ) -> None:
-    """A trendId-only request → 400 (the reconciled trend-assessment gap)."""
+    """POST {trendId} → 202; one assess_trend_impact(trend_id) enqueued (§7.6.5)."""
     user = await _seed_user(db_session)
+    trend = await _seed_trend(db_session)
     resp = await client.post(
         "/api/v1/insights",
-        json={"trendId": str(uuid.uuid4())},
+        json={"trendId": str(trend.id), "focus": "our roadmap exposure"},
         headers=_auth(create_access_token(user)),
     )
-    assert resp.status_code == 400, resp.text
+    assert resp.status_code == 202, resp.text
+    body = resp.json()
+    assert body["trendId"] == str(trend.id)
+    assert body["eventId"] is None
+    calls = arq_stub.trend_calls()
+    assert len(calls) == 1
+    assert calls[0] == (str(trend.id), "our roadmap exposure")
+
+    audit = await db_session.scalar(select(AuditLog).where(AuditLog.action == "insight.request"))
+    assert audit is not None
+    assert audit.resource_type == "trend"
+    assert str(audit.resource_id) == str(trend.id)
+
+
+async def test_unknown_trend_is_404(client: httpx.AsyncClient, db_session: AsyncSession) -> None:
+    """An unknown trendId → 404 TREND_NOT_FOUND."""
+    user = await _seed_user(db_session)
+    missing = uuid.uuid4()
+    resp = await client.post(
+        "/api/v1/insights",
+        json={"trendId": str(missing)},
+        headers=_auth(create_access_token(user)),
+    )
+    assert resp.status_code == 404, resp.text
     err = resp.json()["error"]
-    assert err["code"] == "VALIDATION_ERROR"
-    assert err["details"]["unsupported"] == "trendId"
+    assert err["code"] == "TREND_NOT_FOUND"
+    assert err["details"]["trendId"] == str(missing)
 
 
 async def test_unknown_event_is_404(client: httpx.AsyncClient, db_session: AsyncSession) -> None:

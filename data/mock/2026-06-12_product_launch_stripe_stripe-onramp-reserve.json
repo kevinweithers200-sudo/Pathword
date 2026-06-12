@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9008",
+  "doc_type": "product_launch",
+  "source_name": "Fintech Dispatch",
+  "title": "Stripe Unveils Onramp Reserve, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.fintech-dispatch.example/2026/06/13/stripe-onramp-reserve",
+  "published_at": "2026-06-12T06:00:00Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Unveils Onramp Reserve\n\n*By the Fintech Dispatch desk*\n\nStripe today announced Onramp Reserve, fiat-to-crypto onramp with regulated stablecoin reserves and proof-of-reserves. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nOnramp Reserve supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. Stripe framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}

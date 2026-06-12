@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 
-from app.agents.graph_utils import node_handler
+from app.agents.graph_utils import node_handler, retry_with_backoff
 from app.agents.prompts import intelligence as prompts
 from app.agents.types import NodeError
 from app.core.logging import get_logger
@@ -45,8 +45,11 @@ from app.llm.models import ModelRole
 from app.llm.provider import LLMCallContext
 from app.models.citation import Citation
 from app.models.competitor import Competitor
+from app.models.document import Document
 from app.models.event import Event
 from app.models.insight import Insight
+from app.models.topic import Topic
+from app.models.trend import Trend, TrendDocument
 from app.rag.retrieval import RetrievalCandidate, embed_and_search
 from app.schemas.intelligence import ImpactAssessment, RecommendationSet
 
@@ -403,6 +406,210 @@ async def run_intelligence(
     }
 
 
+# ---------------------------------------------------------------------------
+# On-demand TREND assessment (§7.6.5 POST /insights {trendId}).
+#
+# A self-contained linear pass (NOT the event graph — zero risk to that proven
+# path) that reuses the same prompts/schemas/citation rules with a trend-framed
+# subject. Each LLM call is wrapped in the shared retry-with-backoff so transient
+# provider errors are handled exactly as the event nodes handle them.
+# ---------------------------------------------------------------------------
+
+
+def _render_trend_block(
+    trend: Trend, competitor_name: str | None, topic_name: str | None, evidence: list[str]
+) -> str:
+    subject = competitor_name or topic_name or "the market"
+    ev = "\n".join(f"- {e}" for e in evidence) if evidence else "- (no linked evidence documents)"
+    return (
+        f"TREND ({subject}): {trend.title}\n"
+        f"status={trend.status}, z_score={float(trend.z_score):.2f}, "
+        f"doc_count={trend.doc_count}, window={trend.window_start} .. {trend.window_end}\n"
+        f"{trend.description or ''}\n\n"
+        f"EVIDENCE DOCUMENTS (the velocity driving this trend):\n{ev}"
+    )
+
+
+def _render_trend_body_markdown(
+    trend: Trend, assessment: ImpactAssessment, recs: RecommendationSet
+) -> str:
+    lines = [
+        f"## Trend impact assessment: {trend.title}",
+        "",
+        f"**Impact level:** {assessment.impact_level}  ·  **Horizon:** {assessment.time_horizon}"
+        f"  ·  **Confidence:** {assessment.confidence:.0%}",
+        f"**Affected:** {', '.join(assessment.affected_pillars) or '—'}",
+        f"**Impact areas:** {', '.join(assessment.impact_areas) or '—'}",
+        "",
+        "### Rationale",
+        *[f"- {c.claim}" for c in assessment.rationale],
+        "",
+        "### Recommendations",
+        *[f"- **[{r.owner_role} · {r.urgency}]** {r.action}" for r in recs.recommendations],
+    ]
+    return "\n".join(lines)
+
+
+async def run_trend_intelligence(
+    provider: Any,
+    session: AsyncSession,
+    *,
+    trend_id: str | uuid.UUID,
+    trace_id: str | None = None,
+    focus: str | None = None,
+) -> dict[str, Any]:
+    """Assess one trend; return ``{insight_id, already_assessed}`` (§7.6.5 trendId path).
+
+    Idempotent (an insight already referencing ``trend_id`` short-circuits). Loads the
+    trend + its competitor/topic + the ``trend_documents`` evidence, retrieves context on
+    the trend title/description, runs the same gpt-5 assess→recommend synthesis with a
+    trend-framed subject, and stores an ``insight_type='trend_assessment'`` insight keyed
+    by ``trend_id`` with validated citations. The caller owns the transaction.
+    """
+    tid = uuid.UUID(str(trend_id))
+
+    if (await session.execute(select(Insight.id).where(Insight.trend_id == tid))).first():
+        logger.info("intelligence_agent.trend_already_assessed", trend_id=str(tid))
+        return {"insight_id": None, "already_assessed": True}
+
+    trend = (await session.execute(select(Trend).where(Trend.id == tid))).scalar_one_or_none()
+    if trend is None:
+        raise ValueError(f"intelligence_agent: trend {tid} not found")
+
+    trace = trace_id or str(uuid.uuid4())
+
+    def _ctx_node(node: str) -> LLMCallContext:
+        return LLMCallContext(trace_id=str(trace), agent=AGENT_NAME, node=node)
+
+    competitor_name: str | None = None
+    if trend.competitor_id is not None:
+        comp = (
+            await session.execute(select(Competitor).where(Competitor.id == trend.competitor_id))
+        ).scalar_one_or_none()
+        competitor_name = comp.name if comp else None
+    topic_name: str | None = None
+    if trend.topic_id is not None:
+        topic = (
+            await session.execute(select(Topic).where(Topic.id == trend.topic_id))
+        ).scalar_one_or_none()
+        topic_name = topic.name if topic else None
+
+    evidence_rows = (
+        await session.execute(
+            select(Document.title, Document.published_at)
+            .join(TrendDocument, TrendDocument.document_id == Document.id)
+            .where(TrendDocument.trend_id == tid)
+            .order_by(Document.published_at.desc())
+            .limit(15)
+        )
+    ).all()
+    evidence = [
+        f'"{title}" ({pub.date().isoformat() if pub else "?"})' for title, pub in evidence_rows
+    ]
+
+    trend_block = _render_trend_block(trend, competitor_name, topic_name, evidence)
+    profile = (
+        f"{competitor_name}: trend driver."
+        if competitor_name
+        else f"Topic-level trend: {topic_name}."
+    )
+
+    chunks = await retry_with_backoff(
+        lambda: embed_and_search(
+            provider,
+            session,
+            query_text=f"{trend.title}. {trend.description or ''}",
+            ctx=_ctx_node("gather_context"),
+            fused_k=CONTEXT_TOP_K,
+        )
+    )
+
+    assessment: ImpactAssessment = await retry_with_backoff(
+        lambda: provider.complete_structured(
+            role=ModelRole.SYNTHESIS,
+            system=prompts.ASSESS_IMPACT_SYSTEM,
+            prompt=prompts.build_assess_prompt(
+                event_block=trend_block,
+                competitor_profile=profile,
+                related_events="(see evidence documents above)",
+                context_chunks=_render_context_chunks(chunks),
+                focus=focus,
+                subject_noun="trend",
+            ),
+            schema=ImpactAssessment,
+            ctx=_ctx_node("assess_impact"),
+            max_tokens=ASSESS_MAX_TOKENS,
+            reasoning_effort=ASSESS_REASONING_EFFORT,
+        )
+    )
+
+    assessment_block = (
+        f"impact_level={assessment.impact_level}, time_horizon={assessment.time_horizon}, "
+        f"pillars={assessment.affected_pillars}, areas={assessment.impact_areas}.\n"
+        + "\n".join(f"- {c.claim}" for c in assessment.rationale)
+    )
+    recs: RecommendationSet = await retry_with_backoff(
+        lambda: provider.complete_structured(
+            role=ModelRole.SYNTHESIS,
+            system=prompts.RECOMMEND_SYSTEM,
+            prompt=prompts.build_recommend_prompt(
+                event_block=trend_block,
+                assessment_block=assessment_block,
+                context_chunks=_render_context_chunks(chunks),
+            ),
+            schema=RecommendationSet,
+            ctx=_ctx_node("recommend"),
+            max_tokens=RECOMMEND_MAX_TOKENS,
+            reasoning_effort=ASSESS_REASONING_EFFORT,
+        )
+    )
+
+    chunk_by_id = {str(c.chunk_id): c for c in chunks}
+    insight = Insight(
+        # An impact assessment (of a trend); the set ``trend_id`` distinguishes it from
+        # the per-event variant. ``impact_assessment`` is the existing enum value — no
+        # schema change needed.
+        insight_type="impact_assessment",
+        title=f"Trend impact: {trend.title}"[:300],
+        body_markdown=_render_trend_body_markdown(trend, assessment, recs),
+        impact_level=assessment.impact_level,
+        confidence=Decimal(str(round(assessment.confidence, 3))),
+        competitor_id=trend.competitor_id,
+        trend_id=tid,
+        payload={
+            "assessment": assessment.model_dump(),
+            "recommendations": recs.model_dump()["recommendations"],
+        },
+        created_by_agent=AGENT_NAME,
+    )
+    session.add(insight)
+    await session.flush()
+
+    cited: list[str] = []
+    seen: set[str] = set()
+    claims = list(assessment.rationale) + [r.rationale for r in recs.recommendations]
+    for claim in claims:
+        for cid in claim.source_chunk_ids:
+            if cid in chunk_by_id and cid not in seen:
+                seen.add(cid)
+                cited.append(cid)
+    for marker, cid in enumerate(cited, start=1):
+        cand = chunk_by_id[cid]
+        session.add(
+            Citation(
+                insight_id=insight.id,
+                document_id=cand.document_id,
+                chunk_id=cand.chunk_id,
+                marker=marker,
+                quote=(cand.text or "")[:200],
+            )
+        )
+    await session.flush()
+
+    logger.info("intelligence_agent.trend_stored", insight_id=str(insight.id), citations=len(cited))
+    return {"insight_id": str(insight.id), "already_assessed": False}
+
+
 __all__ = [
     "AGENT_NAME",
     "QUALIFYING_EVENT_TYPES",
@@ -410,4 +617,5 @@ __all__ = [
     "ImpactState",
     "build_intelligence_graph",
     "run_intelligence",
+    "run_trend_intelligence",
 ]

@@ -4724,6 +4724,28 @@ below.
   and the §12.4.2 thresholds are deliberately **not** tuned to a noisy subset. Net: both gates are
   implemented, gating, and verified working on real data; refusal passes; citation precision is left to
   the canonical full-set run. (Subset + temp runner were scratch — not committed.)
+- **Trends made real + trend-assessment path built (closes the #36-trends + #38-trend deferrals):**
+  diagnosis (4 probes — corpus-tail, peak-window, 21/30-day windows, per-topic spikiness): the corpus
+  has high but **uniform** topic velocity and its generator "planted spikes" are 12 docs over **2
+  months** on already-busy topics, so the §4.5 detector (7-day window, z≥2) correctly finds nothing at
+  ANY window — not a sparsity issue, a **variance** one. Fixed by adding a genuine tight burst on a
+  *quiet* topic: `scripts/seed_crypto_trend.py` writes **8** distinct, coherent crypto-custody/stablecoin
+  docs (`doc-mock-9001..9008`) in a 6-day window just before "now"; ingested (real OpenAI, dedup-safe),
+  the classifier tags them **Crypto** (baseline ~0.85/week) and the **normal 7-day cron** (run_at=now)
+  then detects a real **z=2.0, 8-doc** trend — *"Broad fintech launches of custody + stablecoin
+  suites"*. No spec change, no fabricated rows. Corpus is now **158** docs (manifest count + the
+  `test_mock_connector` count bumped 150→158; `just populate` unchanged). **#38 trend-assessment path
+  DONE:** `run_trend_intelligence(trend_id)` (self-contained linear pass — zero risk to the proven event
+  graph — reusing the assess/recommend prompts via a new `subject_noun="trend"` + `retry_with_backoff`),
+  a new `assess_trend_impact` worker job, and `POST /insights {trendId}` now resolves the trend
+  (404 `TREND_NOT_FOUND` if unknown) → enqueues it (the in-flight 409 guard + `insight.request` audit
+  generalised over event|trend; the 202 echoes the requested id). `insight_type` stays the existing
+  `impact_assessment` (the set `trend_id` distinguishes it — no enum migration). Tests:
+  `test_insights_api.py` (trend→202 + enqueue + audit; unknown trend→404) + the prompt subject-noun
+  test. Gate green (**435 passed, 2 skipped**); frontend `api.ts` regenerated. **Verified live:**
+  `POST /insights {trendId}` → the real intelligence_agent produced an `impact_assessment` insight keyed
+  by the trend, impact=high, **10 validated citations**. (Caught + fixed live: the first run used a
+  non-enum `"trend_assessment"` value → switched to the valid `impact_assessment`.)
 
 #### End-of-phase demo script
 

@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9001",
+  "doc_type": "product_launch",
+  "source_name": "Ledger & Loom",
+  "title": "Marqeta Unveils VaultChain Custody, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.ledger---loom.example/2026/06/6/marqeta-vaultchain-custody",
+  "published_at": "2026-06-06T09:00:00Z",
+  "competitor_name": "Marqeta",
+  "body_markdown": "# Marqeta Unveils VaultChain Custody\n\n*By the Ledger & Loom desk*\n\nMarqeta today announced VaultChain Custody, regulated digital-asset custody with on-chain settlement and stablecoin rails. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nVaultChain Custody supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. Marqeta framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}

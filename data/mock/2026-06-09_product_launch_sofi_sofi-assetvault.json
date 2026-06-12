@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9005",
+  "doc_type": "product_launch",
+  "source_name": "Ledger & Loom",
+  "title": "SoFi Unveils AssetVault, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.ledger---loom.example/2026/06/10/sofi-assetvault",
+  "published_at": "2026-06-09T21:00:00Z",
+  "competitor_name": "SoFi",
+  "body_markdown": "# SoFi Unveils AssetVault\n\n*By the Ledger & Loom desk*\n\nSoFi today announced AssetVault, retail crypto custody with staking and stablecoin yield accounts. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nAssetVault supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. SoFi framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}

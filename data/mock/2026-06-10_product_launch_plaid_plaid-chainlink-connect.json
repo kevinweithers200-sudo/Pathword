@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9006",
+  "doc_type": "product_launch",
+  "source_name": "The Settlement",
+  "title": "Plaid Unveils ChainLink Connect, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.the-settlement.example/2026/06/11/plaid-chainlink-connect",
+  "published_at": "2026-06-10T00:00:00Z",
+  "competitor_name": "Plaid",
+  "body_markdown": "# Plaid Unveils ChainLink Connect\n\n*By the The Settlement desk*\n\nPlaid today announced ChainLink Connect, open-banking data rails extended to on-chain wallets and stablecoin balances. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nChainLink Connect supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. Plaid framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}

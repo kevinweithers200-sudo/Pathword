@@ -58,12 +58,16 @@ def build_assess_prompt(
     related_events: str,
     context_chunks: str,
     focus: str | None = None,
+    subject_noun: str = "event",
 ) -> str:
-    """Render the assess_impact user prompt: the event + its surrounding context.
+    """Render the assess_impact user prompt: the subject + its surrounding context.
 
-    ``focus`` is the optional caller-supplied steer from ``POST /api/v1/insights``
-    (§7.6.5): when present it is surfaced prominently so the assessment weights its
-    rationale and impact areas toward that angle (still grounded in the evidence).
+    ``subject_noun`` is ``"event"`` for the per-event path and ``"trend"`` for the
+    on-demand trend-assessment path (§7.6.5) — it only changes the closing
+    instruction wording; the schema and grounding rules are identical. ``focus`` is
+    the optional caller-supplied steer from ``POST /api/v1/insights`` (§7.6.5): when
+    present it is surfaced prominently so the assessment weights its rationale and
+    impact areas toward that angle (still grounded in the evidence).
     """
     focus_block = (
         f"CALLER FOCUS — weight the assessment toward this angle (stay grounded in the "
@@ -77,12 +81,12 @@ def build_assess_prompt(
         f"COMPETITOR PROFILE:\n{competitor_profile}\n\n"
         f"RELATED EVENTS (cite by event_id):\n{related_events}\n\n"
         f"CONTEXT CHUNKS (cite by chunk_id):\n{context_chunks}\n\n"
-        "Assess this event's strategic impact for our organization via the schema."
+        f"Assess this {subject_noun}'s strategic impact for our organization via the schema."
     )
 
 
 def build_recommend_prompt(*, event_block: str, assessment_block: str, context_chunks: str) -> str:
-    """Render the recommend user prompt: the event + the assessment to act on."""
+    """Render the recommend user prompt: the subject (event or trend) + the assessment."""
     return (
         f"{event_block}\n\n"
         f"IMPACT ASSESSMENT:\n{assessment_block}\n\n"

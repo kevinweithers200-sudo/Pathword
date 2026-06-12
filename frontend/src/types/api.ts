@@ -602,11 +602,10 @@ export interface paths {
          *     per-target Redis key (``insight:inflight:<eventId>``, TTL 10 min). Writes an
          *     ``insight.request`` audit row (FR-35) in the same transaction.
          *
-         *     Reconciliation (§7.6.5 — bundled plan amendment): the ``intelligence_agent``
-         *     assesses **events only** — there is no trend-assessment path and ``assess_event_impact``
-         *     takes no ``focus`` — so a ``trendId`` request returns ``400 VALIDATION_ERROR`` (not yet
-         *     supported) and ``focus`` is captured in the audit ``detail`` but not yet plumbed into
-         *     the agent. Both are tracked follow-ups; the event path is the demoed capability (§2 US-A2).
+         *     ``focus`` is threaded into the assessment (it steers the assess prompt, §7.6.5). An
+         *     ``eventId`` enqueues ``assess_event_impact``; a ``trendId`` enqueues
+         *     ``assess_trend_impact`` (the trend-assessment path loads the trend + its evidence
+         *     documents and stores a ``trend_assessment`` insight keyed by ``trend_id``).
          */
         post: operations["request_insight_api_v1_insights_post"];
         delete?: never;
@@ -1642,7 +1641,7 @@ export interface components {
         };
         /**
          * InsightRequestAccepted
-         * @description ``POST /api/v1/insights`` 202 body (§7.6.5).
+         * @description ``POST /api/v1/insights`` 202 body (§7.6.5) — echoes the requested subject id.
          */
         InsightRequestAccepted: {
             /** Jobid */
@@ -1652,11 +1651,10 @@ export interface components {
              * @default queued
              */
             status: string;
-            /**
-             * Eventid
-             * Format: uuid
-             */
-            eventId: string;
+            /** Eventid */
+            eventId?: string | null;
+            /** Trendid */
+            trendId?: string | null;
         };
         /** InsightResponse */
         InsightResponse: {

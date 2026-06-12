@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9004",
+  "doc_type": "product_launch",
+  "source_name": "Fintech Dispatch",
+  "title": "Block Unveils Cohort Custody, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.fintech-dispatch.example/2026/06/9/block-cohort-custody",
+  "published_at": "2026-06-08T18:00:00Z",
+  "competitor_name": "Block",
+  "body_markdown": "# Block Unveils Cohort Custody\n\n*By the Fintech Dispatch desk*\n\nBlock today announced Cohort Custody, self-custody wallet infrastructure and Bitcoin treasury settlement tooling. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nCohort Custody supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. Block framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}

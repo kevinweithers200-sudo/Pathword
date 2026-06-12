@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9003",
+  "doc_type": "product_launch",
+  "source_name": "Rail & Register",
+  "title": "Adyen Unveils ChainSettle, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.rail---register.example/2026/06/8/adyen-chainsettle",
+  "published_at": "2026-06-07T15:00:00Z",
+  "competitor_name": "Adyen",
+  "body_markdown": "# Adyen Unveils ChainSettle\n\n*By the Rail & Register desk*\n\nAdyen today announced ChainSettle, tokenized-deposit settlement bridging fiat and on-chain crypto liquidity. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nChainSettle supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. Adyen framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}

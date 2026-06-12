@@ -72,11 +72,11 @@ def test_mock_source_key_attribute() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_fetch_all_returns_150_records() -> None:
-    """fetch(None) yields exactly 150 RawDocuments."""
+async def test_fetch_all_returns_full_corpus() -> None:
+    """fetch(None) yields the full corpus (150 generated + 8 crypto-surge supplement, #36)."""
     conn = MockSourceConnector()
     docs: list[RawDocument] = [doc async for doc in conn.fetch(None)]
-    assert len(docs) == 150
+    assert len(docs) == 158
 
 
 async def test_fetch_all_sorted_by_published_at() -> None:

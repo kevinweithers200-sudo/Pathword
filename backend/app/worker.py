@@ -100,6 +100,7 @@ from app.agents.intelligence_agent import (
     QUALIFYING_EVENT_TYPES,
     QUALIFYING_MIN_CONFIDENCE,
     run_intelligence,
+    run_trend_intelligence,
 )
 from app.agents.summarization_agent import run_briefing
 from app.agents.trend_agent import run_trend_detection
@@ -947,6 +948,21 @@ async def assess_event_impact(
     return result
 
 
+async def assess_trend_impact(
+    ctx: dict[str, Any], trend_id: str, focus: str | None = None
+) -> dict[str, Any]:
+    """ARQ job: run ``intelligence_agent`` for one trend (§7.6.5 trendId path).
+
+    Idempotent (an existing trend insight short-circuits). ``focus`` is the optional
+    ``POST /api/v1/insights`` steer, threaded into the assessment prompt.
+    """
+    provider = ctx["provider"]
+    async with get_sessionmaker()() as session:
+        result = await run_trend_intelligence(provider, session, trend_id=trend_id, focus=focus)
+        await session.commit()
+    return result
+
+
 async def evaluate_alert_rules(
     ctx: dict[str, Any], subject_type: str, subject_id: str
 ) -> dict[str, Any]:
@@ -1027,6 +1043,7 @@ class WorkerSettings:
         arq_func(ingest_document, timeout=_INGEST_DOC_HARD_TIMEOUT_SECONDS),
         # Phase-4 agent jobs (auto-triggered by ingestion + the admin trigger + cron).
         assess_event_impact,
+        assess_trend_impact,
         evaluate_alert_rules,
         detect_trends,
         compose_daily_briefing,

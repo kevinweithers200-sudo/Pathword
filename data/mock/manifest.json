@@ -1,7 +1,7 @@
 {
   "generated_with": {
     "seed": 42,
-    "count": 150
+    "count": 158
   },
   "schema": [
     "id",
@@ -64,7 +64,7 @@
         "doc-mock-0011",
         "doc-mock-0012"
       ],
-      "description": "Deliberate surge of AI + Fraud Detection coverage in Feb-Mar 2026, above baseline — the trend_agent z-score must flag it."
+      "description": "Deliberate surge of AI + Fraud Detection coverage in Feb-Mar 2026, above baseline \u00e2\u20ac\u201d the trend_agent z-score must flag it."
     },
     {
       "name": "embedded_baas_apr_may_2026",
@@ -91,7 +91,7 @@
         "doc-mock-0023",
         "doc-mock-0024"
       ],
-      "description": "Deliberate cluster of Embedded Finance + BaaS coverage in Apr-May 2026, above baseline — the trend_agent z-score must flag it."
+      "description": "Deliberate cluster of Embedded Finance + BaaS coverage in Apr-May 2026, above baseline \u00e2\u20ac\u201d the trend_agent z-score must flag it."
     }
   ],
   "near_duplicate_clusters": [
@@ -724,5 +724,6 @@
       "filename": "2026-06-09_press_release_plaid_plaid-introduces-forgepilot-an-ai-powered-crypto.json",
       "sha256": "1239dc606b455a212ed7ea3d257ac930df24c9288d5dcfb5e793a2f0b6307f13"
     }
-  ]
+  ],
+  "supplemental": "8 crypto-custody/stablecoin surge docs (doc-mock-9001..9008) added by scripts/seed_crypto_trend.py to give the \u00a74.5 trend agent a real velocity spike (#36); see that script."
 }

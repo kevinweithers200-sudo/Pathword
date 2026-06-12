@@ -1,0 +1,11 @@
+{
+  "id": "doc-mock-9002",
+  "doc_type": "product_launch",
+  "source_name": "The Settlement",
+  "title": "Stripe Unveils StableFlow Payouts, a Crypto-Custody and Stablecoin Suite",
+  "url": "https://www.the-settlement.example/2026/06/7/stripe-stableflow-payouts",
+  "published_at": "2026-06-06T12:00:00Z",
+  "competitor_name": "Stripe",
+  "body_markdown": "# Stripe Unveils StableFlow Payouts\n\n*By the The Settlement desk*\n\nStripe today announced StableFlow Payouts, USDC and USDT stablecoin payouts settling on public blockchains in seconds. The launch lands amid a wave of crypto-custody and stablecoin activity across the payments sector, with several providers racing to offer regulated digital-asset settlement.\n\nStableFlow Payouts supports stablecoin transfers (USDC, USDT), on-chain settlement, and institutional-grade custody of crypto and tokenized assets. Stripe framed the move as a response to surging demand for blockchain-based settlement rails and digital asset treasury management among its banking and fintech customers.\n\nAnalysts noted the announcement is the latest in a concentrated burst of crypto-custody and stablecoin product launches this week across the competitive set.",
+  "is_synthetic": true
+}
