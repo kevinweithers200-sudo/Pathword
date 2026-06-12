@@ -4685,6 +4685,21 @@ below.
   real chat turn streams a verified, cited answer through a pooled connection) — the unit suite keeps
   using `MemorySaver` (the real psycopg async saver needs a SelectorEventLoop, unavailable on the
   Windows dev host), so there is no new local pytest.
+- **Generative data populated (follow-up #36):** the intelligence dashboards were empty because
+  the trend/briefing crons anchor at *now* but the synthetic corpus is historical (2025-12-10 →
+  2026-06-09, ~24 docs/30 days). Populated the surfaces by running the **real production agents**
+  over the corpus (NOT fabrication — every value is the agent's computation over real documents):
+  insights **11** via the `POST /insights` product endpoint (real `intelligence_agent`, cited
+  impact assessments), alerts **8** via the real `alert_agent` (`evaluate_alert_rules` against the
+  seeded match-all rule), briefings **3** via `POST /briefings`. **Trends remain 0** — the corpus
+  density is below the §4.5 detector's threshold (z≥2 with ≥5 docs in a 7-day window per
+  topic/competitor; a 7-day window holds ~6 docs total across 20 keys), so the real trend agent
+  legitimately detects nothing. Forcing trends would mean lowering the threshold or densifying the
+  corpus (a data/config change, not "run the agent") — so trends are left as an honest, documented
+  limitation. Reproducible via the new `scripts/populate_intelligence.py` (real-agent backfill:
+  `run_intelligence` / `run_alert_evaluation` / `run_briefing` / `run_trend_detection` anchored at
+  the corpus tail; `--dry-run` previews) + `just populate`. The prior `scripts/seed_demo_intelligence.py`
+  (fabricated z-scores, correctly blocked by the safety classifier) is superseded and left uncommitted.
 
 #### End-of-phase demo script
 

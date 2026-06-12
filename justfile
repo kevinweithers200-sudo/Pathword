@@ -55,6 +55,13 @@ demo:
     @echo "Demo stack up. UI http://localhost:3000  API http://localhost:8000/api/v1/docs"
     @echo "Optional: 'just observability' for Prometheus+Grafana; 'just trigger-jobs' for briefing/trends."
 
+# Backfill the intelligence surfaces (insights/alerts/briefings/trends) by running
+# the REAL agents over the historical corpus (#36) — the as-of-now crons find
+# nothing because the synthetic corpus is months old. Real OpenAI spend; --dry-run
+# to preview. NOT fabrication — every value is computed by the production agents.
+populate *ARGS:
+    {{compose}} exec worker uv run python -m scripts.populate_intelligence {{ARGS}}
+
 # Trigger the briefing + trend-detection cron jobs on demand (admin endpoints).
 trigger-jobs:
     {{compose}} exec worker uv run python -c "import asyncio; from arq import create_pool; from arq.connections import RedisSettings; from app.core.config import get_settings; asyncio.run((lambda: (lambda p: [p.enqueue_job('compose_daily_briefing'), p.enqueue_job('detect_trends')])(create_pool(RedisSettings.from_dsn(get_settings().redis_url))))())" || echo "use /settings admin panel instead"
