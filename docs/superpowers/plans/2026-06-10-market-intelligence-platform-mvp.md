@@ -4471,7 +4471,26 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
 - [ ] Security pass per 13. Security: refresh-token rotation, login rate limiting, secrets only via `.env` (no secrets in compose files or code — CI grep check), JWT_SECRET length enforcement at startup.
   - Verify: 6 rapid failed logins → HTTP 429; backend refuses to boot with a JWT_SECRET shorter than 32 chars (clear error message).
 
-#### Plan amendments (Phase 6 — in progress, 2026-06-11)
+#### Plan amendments (Phase 6 — COMPLETE, 2026-06-11)
+
+**All 10 Phase-6 tasks done.** (1) observability profile — Prometheus + Grafana ✓; (2) metrics —
+backend `/metrics` + worker `:9191` ✓; (3) Langfuse tracing (no-op-safe) ✓; (4) RBAC matrix doc +
+executable `test_rbac.py` (5/5 endpoints) ✓; (5) audit logging (service-layer §13.4 + `GET
+/admin/audit-log`) ✓; (6) CI eval gates (`eval.yml`) + dep audits ✓; (7) load smoke ✓; (8)
+`just demo` ✓; (9) docs — `onboarding.md` / `runbook.md` / `demo-script.md` ✓; (10) security pass —
+JWT-secret boot check + login rate-limit + **refresh-token rotation + httpOnly cookie + denylist +
+logout** + secrets-in-source CI grep ✓. Backend gate: **432 passed, 2 skipped**, ruff/mypy clean;
+frontend typecheck/lint/build clean + Playwright 11/11; live-verified throughout. Remaining tracked
+follow-ups (not Phase-6 blockers): #33 pooled checkpointer, #35 RAG eval-gate thresholds, #36
+populate generative data, #38 `POST /insights` trend+focus. The per-task detail is in the bullets
+below.
+
+- **P6 docs (Task 9):** `docs/onboarding.md` (clean-machine → running stack in < 1 hour: prereqs,
+  `.env`, `just demo`, seed users, observability, the dev inner loop), `docs/runbook.md` (start/stop,
+  observability reference, and the failure modes — stuck documents, ARQ backlog, 429 storms,
+  checkpointer cleanup, auth/session, secrets), `docs/demo-script.md` (the §10 stakeholder walkthrough,
+  kept current to the shipped features incl. the Phase-6 audit/RBAC/observability beats).
+
 
 - **P6 security pass (partial):** `JWT_SECRET` length enforced at boot via
   `ensure_strong_secrets()` in the app lifespan (`RuntimeError`, ≥32 chars), and login
