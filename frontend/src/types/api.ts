@@ -308,7 +308,20 @@ export interface paths {
         get: operations["get_session_api_v1_chat_sessions__session_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a chat session and its messages (§7.5.3)
+         * @description Delete the caller's own chat session (§7.5.3).
+         *
+         *     Owner-only like every ``/chat/sessions/{id}*`` route: a non-owner — **including
+         *     admin** — gets ``404 SESSION_NOT_FOUND`` (never 403), so a session's existence
+         *     never leaks. Deleting the row cascades to its ``chat_messages`` and their
+         *     ``citations`` (DB ``ON DELETE CASCADE``); ``citations`` already persisted on other
+         *     artifacts (briefings/insights) are untouched. The LangGraph checkpointer thread
+         *     orphaned by the deletion is reaped by the ``prune_orphaned_checkpoints`` cron
+         *     (§7.5.3), so there is no inline thread teardown. Writes an ``audit_log`` row
+         *     (``chat.session.deleted``) in the same transaction as the delete.
+         */
+        delete: operations["delete_session_api_v1_chat_sessions__session_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2584,6 +2597,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SessionDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_api_v1_chat_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

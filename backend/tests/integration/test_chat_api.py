@@ -51,7 +51,9 @@ from app.core.db import get_db_session
 from app.llm.models import ModelRole
 from app.llm.provider import LLMCallContext, SqlAlchemyLLMCallRecorder
 from app.main import create_app
+from app.models.audit_log import AuditLog
 from app.models.chat import ChatMessage, ChatSession
+from app.models.citation import Citation
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.source import Source
@@ -384,6 +386,112 @@ async def test_post_message_ownership_404(db_session: AsyncSession) -> None:
         )
     ).scalar_one()
     assert leaked == 0, leaked
+
+
+# ---------------------------------------------------------------------------
+# 1b. Delete (§7.5.3) — owner-only, cascading, audited.
+# ---------------------------------------------------------------------------
+
+
+async def test_delete_session_owner_cascades_and_audits(db_session: AsyncSession) -> None:
+    """Owner DELETE → 204; the session, its messages, and their citations are gone, and
+    a ``chat.session.deleted`` audit row is written (§7.5.3, §13.4)."""
+    await _seed_corpus(db_session, FakeLLMProvider())
+    user = await _seed_user(db_session)
+    doc = await db_session.scalar(select(Document).limit(1))
+    assert doc is not None
+
+    app, client = _build_client(db_session, user=user)
+    try:
+        session_id = (await client.post("/api/v1/chat/sessions", json={"title": "Doomed"})).json()[
+            "id"
+        ]
+
+        # A message + a citation hanging off it, to prove the DB-level cascade.
+        msg = ChatMessage(session_id=uuid.UUID(session_id), role="assistant", content="hi [1]")
+        db_session.add(msg)
+        await db_session.flush()
+        db_session.add(Citation(chat_message_id=msg.id, document_id=doc.id, marker=1, quote="q"))
+        await db_session.flush()
+
+        resp = await client.delete(f"/api/v1/chat/sessions/{session_id}")
+        assert resp.status_code == 204, resp.text
+        assert resp.content == b""
+    finally:
+        await client.aclose()
+        app.dependency_overrides.clear()
+
+    # The session is gone, and its messages + citations cascaded out.
+    gone = await db_session.scalar(
+        select(ChatSession).where(ChatSession.id == uuid.UUID(session_id))
+    )
+    assert gone is None
+    msg_count = (
+        await db_session.execute(
+            select(func.count())
+            .select_from(ChatMessage)
+            .where(ChatMessage.session_id == uuid.UUID(session_id))
+        )
+    ).scalar_one()
+    assert msg_count == 0
+    cit_count = (
+        await db_session.execute(
+            select(func.count()).select_from(Citation).where(Citation.chat_message_id == msg.id)
+        )
+    ).scalar_one()
+    assert cit_count == 0
+
+    # The deletion was audited (chat.session.deleted, owned by the caller).
+    audit = await db_session.scalar(
+        select(AuditLog).where(AuditLog.action == "chat.session.deleted")
+    )
+    assert audit is not None
+    assert str(audit.resource_id) == session_id
+    assert audit.user_id == user.id
+
+
+async def test_delete_session_non_owner_404(db_session: AsyncSession) -> None:
+    """A non-owner — including admin — DELETE gets 404 SESSION_NOT_FOUND; the session
+    survives and no audit row is written (§7.2.2 owner-only isolation)."""
+    user = await _seed_user(db_session)
+    admin = User(
+        email=f"admin-{uuid.uuid4()}@pathword.test",
+        password_hash="x",
+        full_name="Avery Admin",
+        role="admin",
+        is_active=True,
+    )
+    db_session.add(admin)
+    await db_session.flush()
+
+    app, client = _build_client(db_session, user=user)
+    try:
+        session_id = (await client.post("/api/v1/chat/sessions", json={"title": "Mine"})).json()[
+            "id"
+        ]
+    finally:
+        await client.aclose()
+        app.dependency_overrides.clear()
+
+    # Admin (a non-owner) is denied with 404, not 403 — existence must not leak.
+    app2, client2 = _build_client(db_session, user=admin)
+    try:
+        resp = await client2.delete(f"/api/v1/chat/sessions/{session_id}")
+        assert resp.status_code == 404, resp.text
+        assert resp.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    finally:
+        await client2.aclose()
+        app2.dependency_overrides.clear()
+
+    # The session survives and the rejected delete was NOT audited.
+    survives = await db_session.scalar(
+        select(ChatSession).where(ChatSession.id == uuid.UUID(session_id))
+    )
+    assert survives is not None
+    audit = await db_session.scalar(
+        select(AuditLog).where(AuditLog.action == "chat.session.deleted")
+    )
+    assert audit is None
 
 
 # ---------------------------------------------------------------------------

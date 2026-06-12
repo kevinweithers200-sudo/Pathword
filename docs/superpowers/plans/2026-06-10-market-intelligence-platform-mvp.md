@@ -4514,6 +4514,17 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   endpoint lands (RBAC increment / Task 4) and by the cron; `auth.refresh.reuse_detected`
   lands with refresh-token rotation (Task-10 remainder). The pre-existing `admin.job.triggered`
   write (§7.8.3) is unchanged.
+- **`DELETE /api/v1/chat/sessions/{id}` (§7.5.3 — deferred from P3.7, an RBAC-matrix
+  prerequisite):** owner-only (a non-owner, **including admin**, gets `404 SESSION_NOT_FOUND`
+  — never 403 — via the existing `_load_owned_session`), returns `204`. Deleting the row
+  cascades to its `chat_messages` and their `citations` at the DB level (both FKs are
+  `ON DELETE CASCADE`); `citations` on briefings/insights are untouched. The orphaned
+  LangGraph checkpointer thread is reaped by the `prune_orphaned_checkpoints` cron (§7.5.3),
+  so there is **no inline thread teardown** — matching the matrix note (line ~5147). Writes
+  the `chat.session.deleted` audit row (§13.4) in the same transaction. Tests in
+  `test_chat_api.py`: owner delete → 204 + cascade (session/messages/citations gone) + audit
+  row; admin non-owner → 404, session survives, not audited. Frontend `api.ts` regenerated
+  (the new DELETE operation on `/chat/sessions/{session_id}`).
 
 #### End-of-phase demo script
 

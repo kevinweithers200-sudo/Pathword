@@ -18,8 +18,11 @@ existence never leaks):
   mapping each :data:`~app.agents.research_agent.ResearchEvent` to the canonical
   §7.5.2 SSE frame (``id:`` sequence + ``event:`` name + compact JSON ``data:``).
 
-``DELETE /chat/sessions/{id}`` (§7.5.3) is deliberately OUT OF SCOPE for P3.7 (it
-pulls in audit_log + checkpointer-thread teardown) — a follow-up task.
+- ``DELETE /api/v1/chat/sessions/{id}`` (§7.5.3) → 204; delete the caller's own
+  session, cascading to its ``chat_messages`` and their ``citations`` (DB-level
+  ``ON DELETE CASCADE``), and writing an ``audit_log`` row. The orphaned LangGraph
+  checkpointer thread is reaped by the ``prune_orphaned_checkpoints`` cron (§7.5.3),
+  so no inline thread teardown is needed here.
 
 Provider + checkpointer wiring
 ------------------------------
@@ -479,6 +482,41 @@ async def create_message(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a chat session and its messages (§7.5.3)",
+)
+async def delete_session(
+    session_id: uuid.UUID,
+    session: DbSession,
+    user: CurrentUser,
+) -> Response:
+    """Delete the caller's own chat session (§7.5.3).
+
+    Owner-only like every ``/chat/sessions/{id}*`` route: a non-owner — **including
+    admin** — gets ``404 SESSION_NOT_FOUND`` (never 403), so a session's existence
+    never leaks. Deleting the row cascades to its ``chat_messages`` and their
+    ``citations`` (DB ``ON DELETE CASCADE``); ``citations`` already persisted on other
+    artifacts (briefings/insights) are untouched. The LangGraph checkpointer thread
+    orphaned by the deletion is reaped by the ``prune_orphaned_checkpoints`` cron
+    (§7.5.3), so there is no inline thread teardown. Writes an ``audit_log`` row
+    (``chat.session.deleted``) in the same transaction as the delete.
+    """
+    chat = await _load_owned_session(session, session_id, user)
+    record_audit(
+        session,
+        action="chat.session.deleted",
+        resource_type="chat_session",
+        user_id=user.id,
+        resource_id=chat.id,
+        detail={"title": chat.title},
+    )
+    await session.delete(chat)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 __all__: list[str] = ["router", "get_checkpointer"]
