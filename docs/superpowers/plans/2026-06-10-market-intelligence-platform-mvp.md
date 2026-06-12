@@ -4500,6 +4500,19 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   `compose_daily_briefing`). All recorders are no-throw best-effort. The worker compose
   service now maps `127.0.0.1:9191:9191`. Tests: `test_worker_metrics.py`. Verified live:
   `curl :9191/metrics` shows `pathword_worker_up 1.0` + the queue-depth + ingestion series.
+- **P6 observability profile (Task 1 — Prometheus + Grafana):** filled the compose stubs —
+  `infra/prometheus/prometheus.yml` (scrapes `backend:8000/metrics`, `worker:9191`, and
+  Prometheus itself, 15s interval) + Grafana provisioning (`datasources/datasource.yml` →
+  Prometheus at uid `prometheus`; `dashboards/dashboards.yml` provider; `pathword-overview.json`
+  — the §12 "Pathword Overview": documents-by-status, LLM cost by agent, API req-rate + p95,
+  ingestion throughput, ARQ queue depth). Pinned the image tags to real releases
+  (`prom/prometheus:v2.53.0`, `grafana/grafana:11.0.0` — the bare `v2.53` / `11` tags do not
+  resolve). Started via `docker compose --profile observability up -d prometheus grafana`.
+  Verified live: all three Prometheus targets `up`, `pathword_documents` queryable in
+  Prometheus, Grafana health ok with the datasource + "Pathword Overview" dashboard
+  auto-provisioned. **Langfuse-the-service** stays in the profile but is left for the Task-3
+  tracing increment (it needs langfuse-specific env to boot; tracing degrades to a no-op when
+  unconfigured, per NFR-10 — the platform is fully functional without it).
 - **P6 audit logging (Task 5):** `app/services/audit_service.record_audit(session, …)`
   stages an `audit_log` row on the **caller's** session so it commits in the SAME
   transaction as the action (§13.4), wired into the §13.4 catalog: `auth.login.success`

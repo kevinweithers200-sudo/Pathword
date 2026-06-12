@@ -1,1 +1,28 @@
-# Stub - populated in Phase 6 (plan section 12 Observability): scrapes backend:8000/metrics and worker:9191/metrics
+# Prometheus scrape config (§12 Observability). Runs only in the `observability`
+# compose profile; the platform is fully functional without it.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # The FastAPI backend's per-request metrics + the DB-derived documents and
+  # LLM-cost gauges (app/core/metrics.py, GET /metrics).
+  - job_name: pathword-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend:8000"]
+        labels:
+          service: backend
+
+  # The ARQ worker's queue-depth, ingestion, and cron-success metrics
+  # (app/core/worker_metrics.py, :9191).
+  - job_name: pathword-worker
+    static_configs:
+      - targets: ["worker:9191"]
+        labels:
+          service: worker
+
+  # Prometheus scraping itself (liveness of the monitoring stack).
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

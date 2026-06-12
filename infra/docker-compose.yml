@@ -195,7 +195,7 @@ services:
   # prometheus — metrics scraping (profile: observability)
   # ---------------------------------------------------------------------------
   prometheus:
-    image: prom/prometheus:v2.53
+    image: prom/prometheus:v2.53.0
     restart: unless-stopped
     profiles:
       - observability
@@ -211,7 +211,7 @@ services:
   # grafana — dashboards (profile: observability)
   # ---------------------------------------------------------------------------
   grafana:
-    image: grafana/grafana:11
+    image: grafana/grafana:11.0.0
     restart: unless-stopped
     profiles:
       - observability

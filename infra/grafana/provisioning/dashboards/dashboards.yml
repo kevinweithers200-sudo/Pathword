@@ -1,0 +1,15 @@
+# Grafana dashboard provider (§12 Observability) — loads every dashboard JSON in
+# this directory on boot so "Pathword Overview" appears with no manual import.
+apiVersion: 1
+
+providers:
+  - name: Pathword
+    orgId: 1
+    folder: Pathword
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false
