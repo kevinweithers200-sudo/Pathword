@@ -20,12 +20,6 @@ class LoginRequest(ApiModel):
     password: str
 
 
-class RefreshRequest(ApiModel):
-    """``POST /auth/refresh`` body — body-borne refresh token (MVP transport)."""
-
-    refresh_token: str
-
-
 class UserMeResponse(ApiModel):
     """Current-user profile (§7.4.1 ``user`` object, ``GET /users/me``)."""
 
@@ -36,9 +30,13 @@ class UserMeResponse(ApiModel):
     created_at: datetime
 
 
-class TokenPairResponse(ApiModel):
-    """``POST /auth/login`` and ``POST /auth/refresh`` success body."""
+class AccessTokenResponse(ApiModel):
+    """``POST /auth/login`` and ``POST /auth/refresh`` success body (§13.1).
+
+    Carries the **access token only**: the refresh token rides an httpOnly
+    ``pathword_refresh`` cookie (set/rotated by the backend, invisible to JS), so
+    it is deliberately absent from the JSON body.
+    """
 
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"

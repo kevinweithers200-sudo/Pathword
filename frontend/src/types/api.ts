@@ -14,17 +14,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange email/password for access + refresh JWTs
+         * Exchange email/password for an access token (+ refresh cookie)
          * @description Authenticate by email/password. Uniform 401 on unknown email or bad password.
          *
-         *     Rate-limited per client IP (§13.6): after ``LOGIN_FAILURE_LIMIT`` failures in
-         *     the window further attempts get ``429`` until the counter expires; a success
-         *     clears the counter. Best-effort — skipped if Redis is unavailable.
-         *
-         *     Every credential check is audited (§13.4): a success writes ``auth.login.success``
-         *     and a bad email/password writes ``auth.login.failure`` (with the attempted email,
-         *     never the password) — both committed before the response/raise. The pre-emptive
-         *     ``429`` throttle is not itself a credential check, so it is not audited.
+         *     On success the access token is returned in the body and the refresh token is set
+         *     as the ``pathword_refresh`` httpOnly cookie (§13.1). Rate-limited per client IP
+         *     (§13.6): after ``LOGIN_FAILURE_LIMIT`` failures in the window further attempts get
+         *     ``429`` until the counter expires; a success clears it. Every credential check is
+         *     audited (§13.4) — a failure records the attempted email, never the password.
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -43,10 +40,38 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rotate refresh token, mint new access token
-         * @description Validate a refresh-type token and issue a fresh access+refresh pair.
+         * Rotate the refresh cookie and mint a new access token
+         * @description Rotate the refresh token (read from the cookie) and issue a new access token (§13.1).
+         *
+         *     The presented refresh ``jti`` is denylisted (consumed) and a fresh pair is issued.
+         *     Replaying a consumed token → theft: all of the user's tokens are revoked, an
+         *     ``auth.refresh.reuse_detected`` row is written, and the cookie is cleared (401). A
+         *     revoked subject or an invalid/expired/missing cookie also returns 401. The denylist
+         *     checks are skipped (fail-open) when Redis is unwired.
          */
         post: operations["refresh_api_v1_auth_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke the current session (any authenticated role)
+         * @description Revoke the caller's session (§13.1): denylist the access + refresh ``jti`` and
+         *     clear the cookie. Returns ``204``. Best-effort denylisting (fail-open without Redis);
+         *     the cookie is always cleared and the action is audited (``auth.logout``, FR-35).
+         */
+        post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -782,6 +807,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessTokenResponse
+         * @description ``POST /auth/login`` and ``POST /auth/refresh`` success body (§13.1).
+         *
+         *     Carries the **access token only**: the refresh token rides an httpOnly
+         *     ``pathword_refresh`` cookie (set/rotated by the backend, invisible to JS), so
+         *     it is deliberately absent from the JSON body.
+         */
+        AccessTokenResponse: {
+            /** Accesstoken */
+            accessToken: string;
+            /**
+             * Tokentype
+             * @default bearer
+             */
+            tokenType: string;
+        };
         /**
          * AcknowledgeAlertRequest
          * @description PATCH body: move an alert to ``acknowledged`` or ``resolved`` (or reopen).
@@ -1775,14 +1817,6 @@ export interface components {
             documentId: string;
         };
         /**
-         * RefreshRequest
-         * @description ``POST /auth/refresh`` body — body-borne refresh token (MVP transport).
-         */
-        RefreshRequest: {
-            /** Refreshtoken */
-            refreshToken: string;
-        };
-        /**
          * RetrievalMeta
          * @description Retrieval metadata block in the ``POST /api/v1/search`` response (§7.4.4).
          *
@@ -2036,21 +2070,6 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
-        };
-        /**
-         * TokenPairResponse
-         * @description ``POST /auth/login`` and ``POST /auth/refresh`` success body.
-         */
-        TokenPairResponse: {
-            /** Accesstoken */
-            accessToken: string;
-            /** Refreshtoken */
-            refreshToken: string;
-            /**
-             * Tokentype
-             * @default bearer
-             */
-            tokenType: string;
         };
         /**
          * TopTopicStat
@@ -2311,7 +2330,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPairResponse"];
+                    "application/json": components["schemas"]["AccessTokenResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2332,11 +2351,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RefreshRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -2344,17 +2359,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenPairResponse"];
+                    "application/json": components["schemas"]["AccessTokenResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

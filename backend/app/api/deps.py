@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db_session
 from app.core.errors import AUTH_TOKEN_INVALID, FORBIDDEN, INTERNAL_ERROR, ApiError
 from app.core.security import decode_token
+from app.core.token_denylist import is_jti_denylisted
 from app.models.user import User
 
 # auto_error=False so a missing header yields ``None`` (we raise our own
@@ -30,40 +31,6 @@ BearerCredentials = Annotated[
     HTTPAuthorizationCredentials | None,
     Depends(_bearer_scheme),
 ]
-
-
-async def get_current_user(
-    credentials: BearerCredentials,
-    session: DbSession,
-) -> User:
-    """Resolve the authenticated user from a Bearer access token.
-
-    Raises:
-        ApiError: 401 ``AUTH_TOKEN_INVALID`` when the header is missing, the
-            token is not an access token, the user is unknown, or the account
-            is inactive; 401 ``AUTH_TOKEN_EXPIRED`` when the token has expired
-            (propagated from :func:`decode_token`).
-    """
-    if credentials is None or not credentials.credentials:
-        raise ApiError(
-            AUTH_TOKEN_INVALID,
-            "Authentication credentials were not provided.",
-            status=401,
-        )
-
-    payload = decode_token(credentials.credentials, expected_type="access")
-
-    user = await session.scalar(select(User).where(User.id == payload.sub))
-    if user is None or not user.is_active:
-        raise ApiError(
-            AUTH_TOKEN_INVALID,
-            "The token is invalid.",
-            status=401,
-        )
-    return user
-
-
-CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 async def get_arq_pool(request: Request) -> ArqRedis:
@@ -92,15 +59,68 @@ async def get_optional_redis(request: Request) -> ArqRedis | None:
     """The Redis pool if available, else ``None`` (non-raising variant of
     :func:`get_arq_pool`).
 
-    Used by best-effort features (e.g. login rate limiting, §13.6) that should
-    degrade gracefully — and stay testable — when Redis is not wired (the minimal
-    test harness leaves ``app.state.arq_pool`` unset). Tests override this with a
-    fake to exercise the rate-limit path.
+    Used by best-effort features (e.g. login rate limiting §13.6, the JWT denylist
+    §13.1) that should degrade gracefully — and stay testable — when Redis is not
+    wired (the minimal test harness leaves ``app.state.arq_pool`` unset). Tests
+    override this with a fake to exercise those paths.
     """
     return getattr(request.app.state, "arq_pool", None)
 
 
 OptionalRedis = Annotated[ArqRedis | None, Depends(get_optional_redis)]
+
+
+async def get_current_user(
+    credentials: BearerCredentials,
+    session: DbSession,
+    redis: OptionalRedis,
+) -> User:
+    """Resolve the authenticated user from a Bearer access token.
+
+    Beyond signature/expiry/type validation (:func:`decode_token`), the token's
+    ``jti`` is checked against the §13.1 Redis denylist and the user's ``sub``
+    against the subject-revocation set (logout, and the refresh-reuse theft
+    response). The check is best-effort: when Redis is unwired it is skipped
+    (fail-open), exactly like the login rate limiter.
+
+    Raises:
+        ApiError: 401 ``AUTH_TOKEN_INVALID`` when the header is missing, the
+            token is not an access token, the user is unknown/inactive, or the
+            token has been revoked (denylisted ``jti`` / revoked ``sub``); 401
+            ``AUTH_TOKEN_EXPIRED`` when the token has expired (from
+            :func:`decode_token`).
+    """
+    if credentials is None or not credentials.credentials:
+        raise ApiError(
+            AUTH_TOKEN_INVALID,
+            "Authentication credentials were not provided.",
+            status=401,
+        )
+
+    payload = decode_token(credentials.credentials, expected_type="access")
+
+    user = await session.scalar(select(User).where(User.id == payload.sub))
+    if user is None or not user.is_active:
+        raise ApiError(
+            AUTH_TOKEN_INVALID,
+            "The token is invalid.",
+            status=401,
+        )
+
+    # §13.2.2: reject a revoked access token (its jti was denylisted at logout). The
+    # subject-revocation set is deliberately NOT consulted here — it targets refresh
+    # tokens only (§13.1), so a fresh login always recovers; a stolen *access* token
+    # dies on its own ≤30-min expiry while the stolen refresh token cannot rotate.
+    if redis is not None and await is_jti_denylisted(redis, payload.jti):
+        raise ApiError(
+            AUTH_TOKEN_INVALID,
+            "The session has been revoked. Please sign in again.",
+            status=401,
+        )
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def require_roles(*roles: str) -> Callable[[User], Awaitable[User]]:

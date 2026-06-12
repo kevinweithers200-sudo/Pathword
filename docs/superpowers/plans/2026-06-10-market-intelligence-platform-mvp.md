@@ -4559,6 +4559,29 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   regenerated. Verified live against the seeded corpus: event→202 → second 409 (matching activeJobId)
   → trendId 400 → `insight.request` in the audit log. **RBAC endpoint status: 4 of 5 exist**; STILL
   MISSING: `POST /auth/logout` (needs the §13.1 refresh-token denylist — couples to get_current_user).
+- **P6 auth security — refresh rotation + denylist + logout (Task 10 / §13.1; closes RBAC endpoint
+  5 of 5):** the refresh token now rides an `httpOnly; Secure; SameSite=Strict` cookie
+  (`pathword_refresh`, `Path=/api/v1/auth`) and the login/refresh body carries the **access token
+  only** (new `AccessTokenResponse`; `RefreshRequest`/`TokenPairResponse` removed). New
+  `app/core/token_denylist.py` (Redis, fail-open): `denylist:jti:{jti}` revokes a single token (TTL =
+  remaining lifetime), `denylist:sub:{sub}` revokes a user's refresh tokens (theft response).
+  `POST /auth/refresh` reads the cookie, rotates (consumes the old jti, sets a new cookie); replaying
+  a consumed token → `revoke_subject` + `auth.refresh.reuse_detected` audit + 401. `POST /auth/logout`
+  (any role) denylists the access + refresh jti, clears the cookie, audits `auth.logout`, → 204.
+  `get_current_user` rejects a denylisted access jti (best-effort via the new `OptionalRedis` dep,
+  reordered above it). **Reconciliation (important, fixes a self-inflicted lockout):** subject-revocation
+  is checked **only on `/auth/refresh`**, NOT in `get_current_user` — checking it for access tokens
+  would lock a user out for the 7-day refresh TTL even after a legitimate re-login; instead a
+  successful **login clears the subject revocation** (`clear_subject_revocation`), so a stolen *access*
+  token simply dies on its ≤30-min expiry while the stolen *refresh* cannot rotate. Frontend migrated to
+  the cookie flow: `apiFetch` sends `credentials:"include"`; `auth-store` drops the in-memory refresh
+  token (adds `setAccessToken`); `restoreSession()` does the silent on-mount refresh in `(app)/layout`;
+  `logout()` calls the endpoint; the sign-out button revokes server-side. Tests: `test_auth_session.py`
+  (cookie attrs + access-only body; rotate + reuse→revoke; logout→access revoked; login recovers after
+  revocation; no-cookie→401). Full backend gate green (**396 passed, 2 skipped**); frontend
+  typecheck/lint/build clean; **Playwright 11/11 green** against the live cookie flow. Verified live:
+  login sets the cookie + access-only body; refresh rotates; reuse→401; logout→204 then 401; a
+  previously-revoked user recovers on fresh login. **RBAC endpoints: 5 of 5 now exist.**
 
 #### End-of-phase demo script
 

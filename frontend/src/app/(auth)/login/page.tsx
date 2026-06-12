@@ -31,11 +31,12 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      // 1. Exchange credentials for the token pair (§8.6 direct browser call).
-      const tokens = await login(email, password);
+      // 1. Exchange credentials for the access token (§8.6 direct browser call);
+      //    the refresh token is set as the HttpOnly cookie by the backend (§13.1).
+      const { accessToken } = await login(email, password);
       // 2. Fetch the full profile using the just-received token directly —
       //    no store write yet, so there is no ghost-session window.
-      const me = await getCurrentUser(tokens.accessToken);
+      const me = await getCurrentUser(accessToken);
       // 3. Atomically commit the complete session in a single store write.
       setSession({
         user: {
@@ -44,8 +45,7 @@ export default function LoginPage() {
           fullName: me.fullName,
           role: me.role,
         },
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
+        accessToken,
       });
       // Role-aware landing (§11): executives default to the briefing, others to
       // the operational dashboard.

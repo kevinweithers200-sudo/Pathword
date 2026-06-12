@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { logout } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth-store";
 import { useUnreadAlertCount } from "@/lib/hooks/use-alerts";
 import { Badge } from "@/components/ui/badge";
@@ -51,12 +52,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const clearSession = useAuthStore((s) => s.clearSession);
   const unread = useUnreadAlertCount();
   const unreadCount = unread.data?.count ?? 0;
 
-  function handleSignOut() {
-    clearSession();
+  async function handleSignOut() {
+    // Revoke server-side (denylist tokens + clear the refresh cookie, §13.1),
+    // then clear the in-memory store; `logout` never throws.
+    await logout();
     router.replace("/login");
   }
 

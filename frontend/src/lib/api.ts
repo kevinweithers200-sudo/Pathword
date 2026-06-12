@@ -9,10 +9,13 @@ import { useAuthStore } from "@/stores/auth-store";
  *
  * On a 401 the wrapper transparently runs `POST /auth/refresh` once (single-
  * flighted across concurrent requests), updates the store, and replays the
- * original request; if refresh fails the session is cleared (logout). The
- * refresh token lives in memory for the MVP (§8.6) — Phase 6 moves it to an
- * HttpOnly cookie + silent refresh on mount, at which point only the transport
- * here changes, not this retry shape.
+ * original request; if refresh fails the session is cleared (logout).
+ *
+ * The refresh token is an HttpOnly `pathword_refresh` cookie owned by the backend
+ * (§13.1), invisible to JS. Every request is sent with `credentials: "include"`
+ * so the browser attaches that cookie to the `/auth/*` calls that read it (its
+ * `Path=/api/v1/auth` scope keeps it off ordinary API requests). A hard reload
+ * rehydrates the session via {@link restoreSession} (one silent refresh on mount).
  */
 
 // Strip any accidental trailing slash so path concatenation is always clean.
@@ -55,10 +58,9 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   token?: string;
 }
 
-/** `POST /auth/login` / `POST /auth/refresh` success body (§7.4.1, camelCase). */
-export interface TokenPair {
+/** `POST /auth/login` / `POST /auth/refresh` success body (§13.1, camelCase). */
+export interface AccessToken {
   accessToken: string;
-  refreshToken: string;
   tokenType: string;
 }
 
@@ -70,27 +72,22 @@ export interface TokenPair {
 let refreshInFlight: Promise<string> | null = null;
 
 /**
- * Exchange the stored refresh token for a fresh pair, updating the auth-store.
- * Single-flighted: concurrent 401s await one refresh, not a stampede. On any
- * failure the session is cleared (logout) and the error re-thrown.
+ * Rotate the session via the HttpOnly refresh cookie, updating the auth-store's
+ * access token. Single-flighted: concurrent 401s await one refresh, not a
+ * stampede. On any failure the session is cleared (logout) and the error
+ * re-thrown.
  *
- * Calls `fetch` directly (not `apiFetch`) so the refresh request itself can
- * never recurse into the 401-retry path.
+ * Calls `fetch` directly (not `apiFetch`) — with `credentials: "include"` so the
+ * cookie rides along — so the refresh request can never recurse into the
+ * 401-retry path.
  */
 async function refreshAccessToken(): Promise<string> {
   if (refreshInFlight) return refreshInFlight;
 
-  const { refreshToken, user } = useAuthStore.getState();
-  if (!refreshToken || !user) {
-    useAuthStore.getState().clearSession();
-    throw new ApiClientError(401, "AUTH_NO_REFRESH", "Your session has expired.", null);
-  }
-
   refreshInFlight = (async () => {
     const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
+      credentials: "include",
     });
     if (!res.ok) {
       useAuthStore.getState().clearSession();
@@ -101,14 +98,9 @@ async function refreshAccessToken(): Promise<string> {
         null,
       );
     }
-    const tokens = (await res.json()) as TokenPair;
-    // Keep the existing user; only the tokens rotate.
-    useAuthStore.getState().setSession({
-      user,
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-    });
-    return tokens.accessToken;
+    const { accessToken } = (await res.json()) as AccessToken;
+    useAuthStore.getState().setAccessToken(accessToken);
+    return accessToken;
   })();
 
   try {
@@ -137,6 +129,9 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     return fetch(`${API_BASE_URL}${path}`, {
       ...rest,
       headers: requestHeaders,
+      // Attach the HttpOnly refresh cookie on the /auth/* calls that read it
+      // (§13.1); its Path scope keeps it off ordinary API requests.
+      credentials: "include",
       body: json !== undefined ? JSON.stringify(json) : undefined,
     });
   };
@@ -144,11 +139,11 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   const initialToken = token ?? useAuthStore.getState().accessToken;
   let response = await send(initialToken);
 
-  // Refresh + replay once: only for store-token requests to non-auth paths that
-  // actually have a refresh token to spend. Explicit-token and /auth/* calls
+  // Refresh + replay once: only for store-token requests to non-auth paths made
+  // by a session that thinks it is signed in. Explicit-token and /auth/* calls
   // (login/refresh) surface their 401 verbatim.
   const canRefresh =
-    token === undefined && !path.startsWith("/auth/") && !!useAuthStore.getState().refreshToken;
+    token === undefined && !path.startsWith("/auth/") && !!useAuthStore.getState().user;
   if (response.status === 401 && canRefresh) {
     try {
       const fresh = await refreshAccessToken();
@@ -240,9 +235,13 @@ export interface CurrentUser {
   createdAt: string;
 }
 
-/** Posts credentials to the backend `POST /auth/login`. */
-export function login(email: string, password: string): Promise<TokenPair> {
-  return apiFetch<TokenPair>("/auth/login", {
+/**
+ * Posts credentials to `POST /auth/login`. Returns the access token; the refresh
+ * token is set by the backend as the HttpOnly `pathword_refresh` cookie (§13.1),
+ * which `credentials: "include"` (in `apiFetch`) lets the browser store.
+ */
+export function login(email: string, password: string): Promise<AccessToken> {
+  return apiFetch<AccessToken>("/auth/login", {
     method: "POST",
     json: { email, password },
   });
@@ -254,4 +253,39 @@ export function login(email: string, password: string): Promise<TokenPair> {
  */
 export function getCurrentUser(token?: string): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/users/me", { method: "GET", token });
+}
+
+/**
+ * Rehydrate the session on a hard reload (§8.6): silently rotate via the refresh
+ * cookie, then fetch the profile and commit the session. Returns `true` on
+ * success, `false` when there is no valid cookie (stay signed out). Never throws.
+ */
+export async function restoreSession(): Promise<boolean> {
+  try {
+    const accessToken = await refreshAccessToken();
+    const me = await getCurrentUser(accessToken);
+    useAuthStore.getState().setSession({
+      user: { id: me.id, email: me.email, fullName: me.fullName, role: me.role },
+      accessToken,
+    });
+    return true;
+  } catch {
+    useAuthStore.getState().clearSession();
+    return false;
+  }
+}
+
+/**
+ * Revoke the session server-side (`POST /auth/logout` denylists the tokens and
+ * clears the cookie, §13.1), then clear the in-memory store. Best-effort: the
+ * local session is cleared even if the network call fails.
+ */
+export async function logout(): Promise<void> {
+  try {
+    await apiFetch<void>("/auth/logout", { method: "POST" });
+  } catch {
+    // Ignore — we clear the local session regardless.
+  } finally {
+    useAuthStore.getState().clearSession();
+  }
 }

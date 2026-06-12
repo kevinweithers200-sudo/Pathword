@@ -65,6 +65,13 @@ class Settings(BaseSettings):
         "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://127.0.0.1:3100"
     )
 
+    # §13.1: the refresh token rides an httpOnly cookie. ``Secure`` is REQUIRED by
+    # the spec; ``localhost`` is a secure context so it works for the local demo over
+    # http. This flag exists only so a non-HTTPS, non-localhost transport (e.g. a
+    # bespoke integration harness) can disable ``Secure`` if ever needed — production
+    # and the local demo keep it True.
+    cookie_secure: bool = True
+
     @property
     def cors_origins_list(self) -> list[str]:
         """The parsed, de-blanked list of allowed CORS origins."""
