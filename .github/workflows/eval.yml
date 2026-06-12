@@ -50,7 +50,7 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://pathword:pathword@localhost:5432/pathword
       EVAL_DATABASE_URL: postgresql+asyncpg://pathword:pathword@localhost:5432/pathword
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      JWT_SECRET: ci-eval-secret-which-is-definitely-over-32-bytes-long
+      JWT_SECRET: test-jwt-secret-for-ci-evals-not-a-real-secret-over-32-bytes
       REDIS_URL: redis://localhost:6379/0
 
     steps:

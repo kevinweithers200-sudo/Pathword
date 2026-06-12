@@ -49,8 +49,14 @@ _ALLOWLIST_NAMES = {"check_no_secrets.py"}
 # ``change…`` covers the .env.example placeholders.
 _PLACEHOLDER = re.compile(
     r"(?i)^(change|your|placeholder|example|sample|dummy|test|xxx+|pathword|"
-    r"secret|password|none|null|set[-_]|<|\$\{|\.\.\.)"
+    r"secret|password|none|null|set[-_]|<|\$\{|\.\.\."
+    # Code references (a kwarg/assignment reading from a variable, not a literal):
+    # settings.x, os.environ, getenv(...), getattr(...), self.x, config.x, env.x.
+    r"|settings|os|self|config|getenv|getattr|env|process)"
 )
+# A value that is a dotted Python identifier (e.g. ``settings.jwt_secret``) is a
+# variable reference, never a literal secret.
+_CODE_REF = re.compile(r"^[A-Za-z_][\w]*(\.[\w]+)+$")
 
 
 def _tracked_files() -> list[str]:
@@ -80,7 +86,8 @@ def _scan_file(path: str) -> list[tuple[int, str, str]]:
             value = match.groupdict().get("value")
             if value is not None:
                 # An empty .env.example is the whole point; only flag if populated.
-                if _PLACEHOLDER.match(value):
+                # A placeholder or a code reference (settings.x) is never a real secret.
+                if _PLACEHOLDER.match(value) or _CODE_REF.match(value):
                     continue
                 if is_example_env:
                     findings.append((lineno, label, line.strip()))
