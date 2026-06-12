@@ -4618,6 +4618,26 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   are compound (`C, R(own), U(any)`) and a row spans several method+path pairs, so the **executable**
   matrix is the `CASES` table and the doc is its reviewed mirror (they are changed together — a route
   added to one and not the other fails review/CI). 31 passed (30 cells + an unauth 401 sanity check).
+- **P6 CI eval gates + secrets scan + audits + load smoke + `just demo` (Tasks 6, 7, 8, 10-secrets):**
+  - **Secrets scan (Task 10):** `scripts/check_no_secrets.py` (stdlib, scans `git ls-files` for
+    `sk-`/`AKIA`/PRIVATE-KEY blocks + populated secret assignments, allowlisting the documented
+    local-demo `pathword` password and `.env.example` `change-…` placeholders). Verified locally:
+    clean exit over 450 tracked files. Wired as a `security` CI job + `just check-secrets`.
+  - **Load smoke (Task 7):** `scripts/load_smoke.py` (stdlib threads) logs in then bursts the read
+    surfaces, reporting p50/p95/max + error rate, exiting non-zero on any error or a p95 over budget.
+    Verified live: 210 reqs, **0 errors, worst p95 149 ms**. `just load-smoke`.
+  - **CI (Task 6):** `ci.yml` backend job now runs the **full** `pytest` (unit + integration; evals
+    auto-deselected) + `pip-audit`; frontend adds `pnpm audit --audit-level high`; new `security`
+    job runs the secret scan. New `eval.yml`: **eval-quick** on PRs touching `app/llm|agents|rag` or
+    `tests/evals` (the deterministic extraction eval — no LLM judge), **eval-full** weekly + on
+    dispatch (extraction + the LLM-judged RAG eval), both `if: secrets.OPENAI_API_KEY != ''` (skip
+    cleanly without the key / on forks), with a Postgres service + migrate/seed/ingest. **Reconciliation:**
+    the quick/full split is the **deterministic vs LLM-judged** eval (§12.4.4), not a `-k` subset of one
+    file — the harness has no built-in subset knob, and this mapping matches the §12.4.4 intent exactly.
+  - **`just demo` (Task 8):** cold-starts the prod stack (build→up→migrate→seed→ingest) in one command;
+    plus `just observability`, `just trigger-jobs` (briefing/trends), and `just eval-quick`/`eval-full`.
+    YAML/JSON/justfile all syntax-validated. (GitHub Actions workflows are structure-validated only —
+    not runtime-verifiable from the dev host.)
 
 #### End-of-phase demo script
 

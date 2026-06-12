@@ -70,8 +70,11 @@ jobs:
       - name: Alembic autogenerate diff is empty
         run: uv run alembic check
 
-      - name: Unit tests
-        run: uv run pytest tests/unit -q
+      - name: Tests (unit + integration; eval suite deselected, §12.4)
+        run: uv run pytest -q
+
+      - name: Dependency audit (pip-audit against the synced env)
+        run: uv run --with pip-audit pip-audit
 
   frontend:
     name: frontend (lint, type, build)
@@ -104,3 +107,14 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Dependency audit (high+)
+        run: pnpm audit --audit-level high
+
+  security:
+    name: security (secret scan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No secrets in tracked files (§13.3.2)
+        run: python3 scripts/check_no_secrets.py

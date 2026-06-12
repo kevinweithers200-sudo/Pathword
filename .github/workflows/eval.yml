@@ -1,0 +1,89 @@
+name: Eval gates
+
+# §12.4.4 eval gates. eval-quick runs the DETERMINISTIC extraction eval on PRs that
+# touch prompt/agent/retrieval code (no LLM-as-judge, so it never flakes on judge
+# variance); eval-full runs the whole golden set (incl. the LLM-judged RAG eval)
+# weekly. Both hit the real OpenAI API, so they run ONLY when the OPENAI_API_KEY
+# secret is configured (the job is skipped otherwise — a fork PR never spends).
+on:
+  pull_request:
+    paths:
+      - "backend/app/llm/**"
+      - "backend/app/agents/**"
+      - "backend/app/rag/**"
+      - "backend/tests/evals/**"
+  schedule:
+    # Weekly, Monday 07:00 UTC.
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    name: eval (${{ github.event_name == 'pull_request' && 'quick' || 'full' }})
+    runs-on: ubuntu-latest
+    # Gate on the key being present so PRs without it (and forks) skip cleanly.
+    if: ${{ secrets.OPENAI_API_KEY != '' }}
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: pathword
+          POSTGRES_PASSWORD: pathword
+          POSTGRES_DB: pathword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pathword -d pathword"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://pathword:pathword@localhost:5432/pathword
+      EVAL_DATABASE_URL: postgresql+asyncpg://pathword:pathword@localhost:5432/pathword
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      JWT_SECRET: ci-eval-secret-which-is-definitely-over-32-bytes-long
+      REDIS_URL: redis://localhost:6379/0
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.19"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Apply migrations + seed
+        run: |
+          uv run alembic upgrade head
+          uv run python -m scripts.seed
+
+      # eval-quick ingests a small slice (cost-bounded); eval-full the whole corpus.
+      - name: Ingest corpus
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            uv run python -m scripts.ingest_mock --limit 12
+          else
+            uv run python -m scripts.ingest_mock
+          fi
+
+      - name: eval-quick (deterministic extraction)
+        if: ${{ github.event_name == 'pull_request' }}
+        run: uv run pytest -m evals tests/evals/test_extraction_eval.py -q
+
+      - name: eval-full (extraction + LLM-judged RAG)
+        if: ${{ github.event_name != 'pull_request' }}
+        run: uv run pytest -m evals tests/evals -q
