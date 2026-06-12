@@ -4542,6 +4542,23 @@ on :3000 + :3100; `allow_credentials=True` for the Phase-6 refresh-cookie flow;
   activeJobId, real Redis SET-NX) → pm 403 → `briefing.generate` in the audit log. **RBAC
   endpoint status:** 3 of 5 now exist (GET /admin/audit-log, DELETE /chat/sessions, POST
   /briefings); STILL MISSING: `POST /auth/logout`, `POST /insights` (202→intelligence_agent).
+- **`POST /api/v1/insights` on-demand assessment (§7.6.5 — RBAC-matrix prerequisite):** any
+  authenticated role → `202 {jobId, status:"queued", eventId}`. Exactly one of `eventId`/`trendId`
+  (both or neither → `400 VALIDATION_ERROR`); unknown event → `404 EVENT_NOT_FOUND`. Enqueues
+  the **existing** `assess_event_impact(event_id)` ARQ job (same job the ingestion pipeline
+  auto-fires), with a per-target in-flight guard `insight:inflight:<eventId>` (`SET NX EX 600`,
+  TTL 10 min) → `409 DUPLICATE_RESOURCE` (`details.activeJobId`); enqueue failure releases the
+  claim → `503 ENQUEUE_FAILED`. Writes an `insight.request` audit row (FR-35: on-demand insight
+  requests) with `detail={event_id, focus, job_id, trigger_source:"manual"}`. **Reconciliation
+  (two deferred gaps, tracked task #38):** the `intelligence_agent` assesses **events only** —
+  there is no trend-assessment path and `assess_event_impact` takes no `focus` — so a `trendId`
+  request returns `400 VALIDATION_ERROR` (`details.unsupported="trendId"`) and `focus` is captured
+  in the audit but not yet plumbed into the agent. The event path is the demoed capability (§2 US-A2,
+  journey-A `/dashboard` insights panel). Tests: `test_insights_api.py` (event→202 + enqueue + audit;
+  any-role→202; both/neither→400; trendId→400; unknown→404; second-in-flight→409). Frontend `api.ts`
+  regenerated. Verified live against the seeded corpus: event→202 → second 409 (matching activeJobId)
+  → trendId 400 → `insight.request` in the audit log. **RBAC endpoint status: 4 of 5 exist**; STILL
+  MISSING: `POST /auth/logout` (needs the §13.1 refresh-token denylist — couples to get_current_user).
 
 #### End-of-phase demo script
 

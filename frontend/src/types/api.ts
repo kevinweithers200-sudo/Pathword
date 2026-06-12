@@ -563,7 +563,27 @@ export interface paths {
          */
         get: operations["list_insights_api_v1_insights_get"];
         put?: never;
-        post?: never;
+        /**
+         * Request an on-demand impact assessment (any role)
+         * @description Request an on-demand strategic impact assessment for an event (§7.6.5).
+         *
+         *     Any authenticated role may request one. Exactly one of ``eventId`` / ``trendId``
+         *     is required (both or neither → ``400 VALIDATION_ERROR``); an unknown ``eventId``
+         *     → ``404 EVENT_NOT_FOUND``. The request enqueues the existing ``assess_event_impact``
+         *     ARQ job (the same job the ingestion pipeline auto-fires); the client polls
+         *     ``GET /insights?eventId=…`` until the new immutable row appears (insights have no
+         *     placeholder state, so none is created). A request while a job for the same event
+         *     is in flight → ``409 DUPLICATE_RESOURCE`` (``details.activeJobId``), deduped by a
+         *     per-target Redis key (``insight:inflight:<eventId>``, TTL 10 min). Writes an
+         *     ``insight.request`` audit row (FR-35) in the same transaction.
+         *
+         *     Reconciliation (§7.6.5 — bundled plan amendment): the ``intelligence_agent``
+         *     assesses **events only** — there is no trend-assessment path and ``assess_event_impact``
+         *     takes no ``focus`` — so a ``trendId`` request returns ``400 VALIDATION_ERROR`` (not yet
+         *     supported) and ``focus`` is captured in the audit ``detail`` but not yet plumbed into
+         *     the agent. Both are tracked follow-ups; the event path is the demoed capability (§2 US-A2).
+         */
+        post: operations["request_insight_api_v1_insights_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1565,6 +1585,36 @@ export interface components {
             limit?: number | null;
             /** Since */
             since?: string | null;
+        };
+        /**
+         * InsightRequest
+         * @description ``POST /api/v1/insights`` body (§7.6.5): exactly one of eventId/trendId, + focus.
+         */
+        InsightRequest: {
+            /** Eventid */
+            eventId?: string | null;
+            /** Trendid */
+            trendId?: string | null;
+            /** Focus */
+            focus?: string | null;
+        };
+        /**
+         * InsightRequestAccepted
+         * @description ``POST /api/v1/insights`` 202 body (§7.6.5).
+         */
+        InsightRequestAccepted: {
+            /** Jobid */
+            jobId: string;
+            /**
+             * Status
+             * @default queued
+             */
+            status: string;
+            /**
+             * Eventid
+             * Format: uuid
+             */
+            eventId: string;
         };
         /** InsightResponse */
         InsightResponse: {
@@ -2980,6 +3030,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CursorPage_InsightResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_insight_api_v1_insights_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightRequestAccepted"];
                 };
             };
             /** @description Validation Error */
